@@ -1,6 +1,6 @@
 // D1.106 · Ordre des élèves : tri alphabétique (prénom ou nom) et classement par résultat.
 // Reprend la logique de la version Flutter (StudentNameOrder, ranking()).
-import {pupilResult} from './analysis.mjs?v=D1.106';
+import {pupilResult} from './analysis.mjs?v=D1.107';
 
 const EXTRA={'ł':'l','ø':'o','đ':'d','ð':'d','ħ':'h','ı':'i','ß':'ss','æ':'ae','œ':'oe','þ':'th'};
 // Accents sans effet sur la position : « Šarović » se range avec les S, pas après le Z.

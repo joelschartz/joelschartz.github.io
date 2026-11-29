@@ -2693,3 +2693,18 @@
 #ge-canvas .ge-rank-button:disabled{opacity:.35;cursor:default}
 #ge-canvas.ge-ranked [data-edit-student] .ge-row-index,#ge-canvas.ge-ranked [data-edit-student] .ge-task-index{color:var(--blue);font-weight:600}
 @media(pointer:coarse){#ge-canvas .ge-sort-button{width:40px;height:40px}#ge-canvas .ge-sort-popover button{min-height:44px}}
+
+/* D1.107 · Poignée pour déplacer un exercice ; ligne d’insertion et étiquette qui suit le pointeur. */
+#ge-canvas .ge-task-head,#ge-canvas .ge-task-label{position:relative}
+#ge-canvas .ge-task-grip{position:absolute;left:3px;top:3px;display:flex;align-items:center;justify-content:center;width:20px;height:22px;border-radius:5px;color:var(--muted);opacity:0;cursor:grab;touch-action:none;transition:opacity .12s}
+#ge-canvas .ge-task-label .ge-task-grip{position:static;order:1;flex:none;margin:0 1px 0 4px}
+#ge-canvas .ge-task-label .ge-pencil{order:2}
+#ge-canvas .ge-task-grip .ge-line-icon{width:16px;height:16px}
+#ge-canvas .ge-task-head:hover .ge-task-grip,#ge-canvas .ge-task-label:hover .ge-task-grip,#ge-canvas .ge-task-grip:hover{opacity:1}
+#ge-canvas .ge-task-grip:hover{color:var(--blue);background:var(--hover)}
+@media(hover:none){#ge-canvas .ge-task-grip{opacity:.5;width:28px;height:30px}}
+#ge-canvas.ge-task-dragging,#ge-canvas.ge-task-dragging *{cursor:grabbing!important;user-select:none}
+#ge-canvas .ge-task-lifted{opacity:.45}
+#ge-canvas .ge-task-drop{position:fixed;z-index:420;background:var(--blue);border-radius:2px;pointer-events:none;box-shadow:0 0 0 2px color-mix(in srgb,var(--blue) 22%,transparent)}
+#ge-canvas .ge-task-ghost{position:fixed;z-index:421;max-width:220px;padding:6px 10px;border-radius:8px;background:var(--paper);color:var(--ink);border:1px solid var(--line);box-shadow:0 6px 22px var(--shadow);font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+#ge-canvas .ge-task-drop[hidden],#ge-canvas .ge-task-ghost[hidden]{display:none}
