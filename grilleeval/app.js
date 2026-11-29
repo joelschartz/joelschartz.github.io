@@ -1,7 +1,7 @@
-import {autoResultsState,paneTitleOffset,descriptorColumnWidth,stickyDescriptor,LIMIT,format,text,points,capacity,parseCode,counts,countText,makeCode,seed,mathDemo,emptyDocument,clone,validate,total,possible,filled,linked,removeTask,toCSV,pasteBlock,pinState,DEMO_CATALOGUE,DEFAULT_GRADING,LEVEL_SCALE_GRADING,LEVEL_COLOURS,LEVEL_SWATCHES,MAX_GRADING_LEVELS,levelColour,addGradingInterval,appendGradingLevel,moveGradingLevel,removeGradingInterval,validateGrading,validateCatalogue,levelFor,pupilResult,competencyResult,resultStats,catalogueSelection,thresholdAt,PLAN_CATALOGUE,PLAN_INFO,cycleRoot,subjectName,matchesCompetency,competencyMeta,encodeDocument,upgradeCatalogue,refreshDefaultDemo} from './model.mjs?v=D1.107';
-import {layoutPage as layoutGarde,toSVG as gardeSVG,buildPDF as buildGardePDF,fileName as gardeFileName,proposal as gardeProposal,needsUnicode,useUnicodeFont} from './pages-garde.mjs?v=D1.107';
-import {PLAN_ONLINE,PLAN_LINKS} from './plan-links.mjs?v=D1.107';
-import {sortedByName,rankedStudents,ranks} from './order.mjs?v=D1.107';
+import {autoResultsState,paneTitleOffset,descriptorColumnWidth,stickyDescriptor,LIMIT,format,text,points,capacity,parseCode,counts,countText,makeCode,seed,mathDemo,emptyDocument,clone,validate,total,possible,filled,linked,removeTask,toCSV,pasteBlock,pinState,DEMO_CATALOGUE,DEFAULT_GRADING,LEVEL_SCALE_GRADING,LEVEL_COLOURS,LEVEL_SWATCHES,MAX_GRADING_LEVELS,levelColour,addGradingInterval,appendGradingLevel,moveGradingLevel,removeGradingInterval,validateGrading,validateCatalogue,levelFor,pupilResult,competencyResult,resultStats,catalogueSelection,thresholdAt,PLAN_CATALOGUE,PLAN_INFO,cycleRoot,subjectName,matchesCompetency,competencyMeta,encodeDocument,upgradeCatalogue,refreshDefaultDemo} from './model.mjs?v=D1.108';
+import {layoutPage as layoutGarde,toSVG as gardeSVG,buildPDF as buildGardePDF,fileName as gardeFileName,proposal as gardeProposal,needsUnicode,useUnicodeFont} from './pages-garde.mjs?v=D1.108';
+import {PLAN_ONLINE,PLAN_LINKS} from './plan-links.mjs?v=D1.108';
+import {sortedByName,rankedStudents,ranks} from './order.mjs?v=D1.108';
 
 const root=document.getElementById('ge-canvas');
 // D1.97 · Pavé numérique tactile (voir plus bas).
@@ -12,7 +12,7 @@ const vp=$('[data-viewport]'),surface=$('.ge-surface'),world=$('[data-world]'),s
 const headPin=$('[data-pin-head]'),headInner=$('[data-pin-head-inner]'),labelsPin=$('[data-pin-labels]'),cornerPin=$('[data-pin-corner]');
 const dialog=$('[data-dialog]'),codeInput=$('[data-document-title]'),fileInput=$('[data-file]');
 // D1.53 · Version web : mêmes fichiers sur claude.ai (dans un cadre) et sur un hébergement propre (GitHub Pages).
-const APP_VERSION='D1.107',PLAN_PDF='https://www.script.lu/sites/default/files/2026-02/Plan%20d%27etudes%20-%20Enseignement%20fondamental%20%282026%29.pdf',JSPDF_CDN='https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
+const APP_VERSION='D1.108',PLAN_PDF='https://www.script.lu/sites/default/files/2026-02/Plan%20d%27etudes%20-%20Enseignement%20fondamental%20%282026%29.pdf',JSPDF_CDN='https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
 const TOP=(()=>{try{return window.top===window;}catch{return false;}})();
 // D1.59 · Version de développement sur GitHub (/grilleeval-dev/) : même adresse que la version des collègues, donc stockage séparé.
 const DEV=(()=>{try{return /\/grilleeval-dev\//.test(location.pathname);}catch{return false;}})(),STORE_NS=DEV?'dev:':'';
@@ -192,33 +192,53 @@ function rankButton(){const k=rankInfo();return `<button type="button" class="ge
 function syncRanking(){rankMemo=null;const k=rankInfo();root.classList.toggle('ge-ranked',k.ranked);for(const b of root.querySelectorAll('[data-rank-toggle]')){b.setAttribute('aria-pressed',String(k.ranked));b.disabled=!k.enough&&!k.ranked;b.title=rankTitle(k);}
  for(const n of root.querySelectorAll('[data-edit-student] .ge-row-index,[data-edit-student] .ge-task-index')){const id=n.closest('[data-edit-student]').dataset.editStudent,i=d.students.findIndex(p=>p.id===id);if(i<0)continue;const v=pupilIndex(id,i,n.classList.contains('ge-task-index'));if(n.textContent!==v)n.textContent=v;}}
 function sortStudents(by){closeSortMenu();closeMenus();if(!commitDraft())return;rankBefore=null;const next=sortedByName(d.students,by);if(next.every((p,i)=>p.id===d.students[i].id)){notice(by==='last'?'Les élèves sont déjà triés par nom de famille.':'Les élèves sont déjà triés par prénom.');syncRanking();return;}mutation(()=>{d.students=next;},by==='last'?'Élèves triés par nom de famille (A–Z).':'Élèves triés par prénom (A–Z).');}
-// D1.107 · Déplacer un exercice : poignée ⋮⋮ sur son en-tête (glisser) ou « Position » dans sa fenêtre.
-function taskGrip(id){return d.tasks.length<2?'':`<span class="ge-task-grip" data-task-grip="${esc(id)}" data-direct-control title="Glisser pour déplacer l’exercice" aria-hidden="true">${icon('grip')}</span>`;}
-let taskDrag=null,taskClickBlock=0;
-function taskDragHeads(){const {cls,id,axis}=taskDrag;let ref=taskDrag.head;if(!ref?.isConnected)ref=[...root.querySelectorAll(`${cls}[data-edit-task="${CSS.escape(id)}"]`)].find(h=>h.getBoundingClientRect().width);if(!ref)return [];taskDrag.head=ref;const r0=ref.getBoundingClientRect(),seen=new Map();
- for(const h of root.querySelectorAll(cls+'[data-edit-task]')){const r=h.getBoundingClientRect();if(!r.width||!r.height)continue;if(axis==='x'?Math.abs(r.top-r0.top)>3:Math.abs(r.left-r0.left)>3)continue;if(!seen.has(h.dataset.editTask))seen.set(h.dataset.editTask,r);}
- return d.tasks.map(t=>({id:t.id,r:seen.get(t.id)})).filter(x=>x.r);}
-function taskDragUpdate(){if(!taskDrag)return;const {axis,x,y}=taskDrag,heads=taskDragHeads();if(!heads.length)return;const p=axis==='x'?x:y,lo=axis==='x'?'left':'top',hi=axis==='x'?'right':'bottom';
- let k=heads.findIndex(h=>p<(h.r[lo]+h.r[hi])/2);if(k<0)k=heads.length;const from=d.tasks.findIndex(t=>t.id===taskDrag.id),slotId=heads[k]?.id,kk=slotId?d.tasks.findIndex(t=>t.id===slotId):d.tasks.length;taskDrag.to=kk>from?kk-1:kk;
- const edge=k<heads.length?heads[k].r[lo]:heads.at(-1).r[hi],sheet=(board.querySelector('.ge-class-summary')||board.querySelector('.ge-points-sheet'))?.getBoundingClientRect(),v=vp.getBoundingClientRect(),h0=taskDrag.head.getBoundingClientRect(),line=taskDrag.line;
- line.hidden=taskDrag.to===from;if(axis==='x'){const top=Math.max(v.top,h0.top),bottom=Math.min(v.bottom,sheet?.bottom??v.bottom);Object.assign(line.style,{left:(edge-1.5)+'px',top:top+'px',width:'3px',height:Math.max(0,bottom-top)+'px'});}
- else{const left=Math.max(v.left,h0.left),right=Math.min(v.right,sheet?.right??v.right);Object.assign(line.style,{top:(edge-1.5)+'px',left:left+'px',height:'3px',width:Math.max(0,right-left)+'px'});}
- Object.assign(taskDrag.ghost.style,{left:(x+14)+'px',top:(y+12)+'px'});}
-function taskDragTick(){if(!taskDrag)return;const v=vp.getBoundingClientRect(),E=56,{x,y}=taskDrag;let dx=0,dy=0;if(taskDrag.moved){if(taskDrag.axis==='x'){if(x<v.left+E)dx=-(v.left+E-x)/3;else if(x>v.right-E)dx=(x-(v.right-E))/3;}else{if(y<v.top+E)dy=-(v.top+E-y)/3;else if(y>v.bottom-E)dy=(y-(v.bottom-E))/3;}}
- if(dx||dy){vp.scrollLeft+=dx;vp.scrollTop+=dy;taskDragUpdate();}taskDrag.raf=requestAnimationFrame(taskDragTick);}
-function endTaskDrag(apply){if(!taskDrag)return;const t=taskDrag;taskDrag=null;cancelAnimationFrame(t.raf);t.line.remove();t.ghost.remove();root.classList.remove('ge-task-dragging');for(const n of root.querySelectorAll('.ge-task-lifted'))n.classList.remove('ge-task-lifted');taskClickBlock=Date.now();
- const from=d.tasks.findIndex(x=>x.id===t.id);if(apply&&t.moved&&from>=0&&t.to!=null&&t.to!==from)mutation(()=>{const [x]=d.tasks.splice(from,1);d.tasks.splice(t.to,0,x);},`Exercice déplacé en position ${t.to+1}.`);}
-root.addEventListener('pointerdown',e=>{const grip=e.target.closest?.('[data-task-grip]');if(!grip||e.button>0||taskDrag)return;e.preventDefault();e.stopPropagation();inside=true;if(!commitDraft())return;closeMenus();
- const head=grip.closest('[data-edit-task]'),cls=head.classList.contains('ge-task-label')?'.ge-task-label':'.ge-task-head',id=grip.dataset.taskGrip,t=task(id);if(!t)return;
- const line=document.createElement('div');line.className='ge-task-drop';line.hidden=true;const ghost=document.createElement('div');ghost.className='ge-task-ghost';ghost.textContent=t.title;ghost.hidden=true;root.append(line,ghost);
- taskDrag={id,head,cls,axis:cls==='.ge-task-label'?'y':'x',x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,moved:false,to:null,line,ghost,pointer:e.pointerId};taskDrag.raf=requestAnimationFrame(taskDragTick);},true);
-document.addEventListener('pointermove',e=>{if(!taskDrag||e.pointerId!==taskDrag.pointer)return;e.preventDefault();taskDrag.x=e.clientX;taskDrag.y=e.clientY;
- if(!taskDrag.moved&&Math.hypot(e.clientX-taskDrag.x0,e.clientY-taskDrag.y0)>4){taskDrag.moved=true;taskDrag.ghost.hidden=false;root.classList.add('ge-task-dragging');for(const n of root.querySelectorAll(`[data-edit-task="${CSS.escape(taskDrag.id)}"]`))n.classList.add('ge-task-lifted');}
- if(taskDrag.moved)taskDragUpdate();},{passive:false});
-document.addEventListener('pointerup',e=>{if(taskDrag&&e.pointerId===taskDrag.pointer)endTaskDrag(true);});
-document.addEventListener('pointercancel',e=>{if(taskDrag&&e.pointerId===taskDrag.pointer)endTaskDrag(false);});
-document.addEventListener('keydown',e=>{if(taskDrag&&e.key==='Escape'){e.preventDefault();e.stopPropagation();endTaskDrag(false);}},true);
-root.addEventListener('click',e=>{if(e.target.closest?.('[data-task-grip]')||(Date.now()-taskClickBlock<450&&e.target.closest?.('[data-edit-task]'))){e.preventDefault();e.stopImmediatePropagation();}},true);
+// D1.108 · Déplacer un exercice : maintenir appuyé sur son en-tête (½ s), puis glisser ; les autres s’écartent.
+// Un glissement immédiat continue de déplacer le plan. Aussi : « Position » dans la fenêtre de l’exercice.
+const TASK_HOLD=450,TASK_SLOP=5;
+let taskHold=null,taskDrag=null,taskClickBlock=0;
+const taskSel=id=>CSS.escape(id);
+function taskAxisOf(h){if(!h||!d.tasks.length||d.tasks.length<2)return null;if(!transposed&&h.classList.contains('ge-task-head'))return 'x';if(transposed&&h.classList.contains('ge-task-label'))return 'y';return null;}
+function taskUnits(axis){return d.tasks.map(t=>{const el=axis==='x'?board.querySelector(`.ge-points-sheet th[data-column="${taskSel(t.id)}"]`):board.querySelector(`.ge-points-sheet tr[data-row-kind="task"][data-row-id="${taskSel(t.id)}"]`);return el?{id:t.id,start:axis==='x'?el.offsetLeft:el.offsetTop,size:axis==='x'?el.offsetWidth:el.offsetHeight}:null;});}
+function taskNodes(id,axis){const q=taskSel(id),list=axis==='x'?[...root.querySelectorAll(`[data-column="${q}"]`)]:[...board.querySelectorAll(`tr[data-row-kind="task"][data-row-id="${q}"]`)];for(const h of root.querySelectorAll(`[data-edit-task="${q}"]`))if(!h.closest(axis==='x'?'[data-column]':'tr'))list.push(h);return list;}
+function taskShift(nodes,v,axis){const value=v?(axis==='x'?`${v}px 0`:`0 ${v}px`):'';for(const n of nodes)if(n.style.translate!==value)n.style.translate=value;}
+function cancelTaskHold(){if(!taskHold)return;clearTimeout(taskHold.timer);clearTimeout(taskHold.press);taskHold.head.classList.remove('ge-task-pressing');taskHold=null;}
+function liftTask(){const h=taskHold;taskHold=null;if(!h)return;h.head.classList.remove('ge-task-pressing');
+ if(pan?.dragging||Math.abs(vp.scrollLeft-h.sl)>2||Math.abs(vp.scrollTop-h.st)>2||dialog.open||!h.head.isConnected)return;if(pan)endPan();if(!commitDraft())return;closeMenus();
+ const axis=h.axis,units=taskUnits(axis);if(units.some(u=>!u))return;const from=d.tasks.findIndex(t=>t.id===h.id);if(from<0)return;
+ const nodes=new Map(d.tasks.map(t=>[t.id,taskNodes(t.id,axis)]));
+ taskDrag={id:h.id,axis,from,to:from,units,nodes,x:h.x,y:h.y,x0:h.x,y0:h.y,sl:vp.scrollLeft,st:vp.scrollTop,pointer:h.pointer,touch:h.touch,offset:0};
+ root.classList.add('ge-task-reordering');for(const [id,list]of nodes)for(const n of list)n.classList.add(id===h.id?'ge-task-lifted':'ge-task-shiftable');
+ taskDrag.raf=requestAnimationFrame(taskDragTick);}
+function taskDragUpdate(){const t=taskDrag;if(!t)return;const z=view.zoom||1,U=t.units,f=t.from;
+ t.offset=t.axis==='x'?((t.x-t.x0)+(vp.scrollLeft-t.sl))/z:((t.y-t.y0)+(vp.scrollTop-t.st))/z;
+ const lo=-U[f].start,hi=U.at(-1).start+U.at(-1).size-U[f].start-U[f].size;t.offset=Math.max(lo-U[f].size*.5,Math.min(hi+U[f].size*.5,t.offset));
+ const center=U[f].start+U[f].size/2+t.offset;let to=0;for(let k=0;k<U.length;k++)if(k!==f&&U[k].start+U[k].size/2<center)to++;t.to=to;
+ taskShift(t.nodes.get(t.id),t.offset,t.axis);
+ for(let k=0;k<U.length;k++){if(k===f)continue;const v=f<k&&k<=to?-U[f].size:to<=k&&k<f?U[f].size:0;taskShift(t.nodes.get(U[k].id),v,t.axis);}}
+function taskDragTick(){const t=taskDrag;if(!t||t.dropping)return;const v=vp.getBoundingClientRect(),E=56;let dx=0,dy=0;
+ if(t.axis==='x'){if(t.x<v.left+E)dx=-(v.left+E-t.x)/3;else if(t.x>v.right-E)dx=(t.x-(v.right-E))/3;}else{if(t.y<v.top+E)dy=-(v.top+E-t.y)/3;else if(t.y>v.bottom-E)dy=(t.y-(v.bottom-E))/3;}
+ if(dx||dy){const l=vp.scrollLeft,tp=vp.scrollTop;vp.scrollLeft+=dx;vp.scrollTop+=dy;if(vp.scrollLeft!==l||vp.scrollTop!==tp)taskDragUpdate();}t.raf=requestAnimationFrame(taskDragTick);}
+function dropTask(apply){const t=taskDrag;if(!t||t.dropping)return;t.dropping=true;taskClickBlock=Date.now();cancelAnimationFrame(t.raf);const U=t.units,f=t.from,to=apply?t.to:f;
+ if(!apply)for(let k=0;k<U.length;k++)if(k!==f)taskShift(t.nodes.get(U[k].id),0,t.axis);
+ const final=to>f?U.slice(f+1,to+1).reduce((a,u)=>a+u.size,0):to<f?-U.slice(to,f).reduce((a,u)=>a+u.size,0):0;
+ const lifted=t.nodes.get(t.id);for(const n of lifted)n.classList.add('ge-task-settling');taskShift(lifted,final,t.axis);
+ setTimeout(()=>{taskDrag=null;root.classList.remove('ge-task-reordering');
+  for(const list of t.nodes.values())for(const n of list){n.style.translate='';n.classList.remove('ge-task-lifted','ge-task-shiftable','ge-task-settling');}
+  if(to!==f)mutation(()=>{const [x]=d.tasks.splice(f,1);d.tasks.splice(to,0,x);},`Exercice déplacé en position ${to+1}.`);},matchMedia?.('(prefers-reduced-motion: reduce)').matches?0:190);}
+root.addEventListener('pointerdown',e=>{if(taskDrag||e.button>0||e.isPrimary===false)return;const head=e.target.closest?.('[data-edit-task]'),axis=taskAxisOf(head);if(!axis)return;cancelTaskHold();
+ taskHold={head,axis,id:head.dataset.editTask,x:e.clientX,y:e.clientY,pointer:e.pointerId,touch:e.pointerType==='touch',sl:vp.scrollLeft,st:vp.scrollTop};
+ taskHold.press=setTimeout(()=>taskHold?.head.classList.add('ge-task-pressing'),140);taskHold.timer=setTimeout(liftTask,TASK_HOLD);},true);
+function taskPointer(x,y){if(taskHold&&Math.hypot(x-taskHold.x,y-taskHold.y)>TASK_SLOP)cancelTaskHold();if(taskDrag&&!taskDrag.dropping){taskDrag.x=x;taskDrag.y=y;taskDragUpdate();}}
+document.addEventListener('pointermove',e=>{if(taskHold&&e.pointerId===taskHold.pointer||taskDrag&&e.pointerId===taskDrag.pointer){if(taskDrag)e.preventDefault();taskPointer(e.clientX,e.clientY);}},{passive:false,capture:true});
+document.addEventListener('touchmove',e=>{if(!taskHold&&!taskDrag)return;const t=e.touches[0];if(!t)return;if(taskDrag){if(e.cancelable)e.preventDefault();}taskPointer(t.clientX,t.clientY);},{passive:false,capture:true});
+document.addEventListener('pointerup',e=>{if(taskHold&&e.pointerId===taskHold.pointer)cancelTaskHold();if(taskDrag&&e.pointerId===taskDrag.pointer)dropTask(true);},true);
+document.addEventListener('pointercancel',e=>{if(taskHold&&e.pointerId===taskHold.pointer)cancelTaskHold();if(taskDrag&&e.pointerId===taskDrag.pointer&&!taskDrag.touch)dropTask(false);},true);
+document.addEventListener('touchend',e=>{if(taskDrag?.touch&&!e.touches.length)dropTask(true);},true);
+document.addEventListener('touchcancel',()=>{if(taskDrag?.touch)dropTask(false);cancelTaskHold();},true);
+document.addEventListener('keydown',e=>{if(taskDrag&&e.key==='Escape'){e.preventDefault();e.stopPropagation();dropTask(false);}},true);
+document.addEventListener('contextmenu',e=>{if(taskHold||taskDrag||e.target.closest?.('[data-edit-task]')&&TOUCH_PAD)e.preventDefault();},true);
+vp.addEventListener('scroll',()=>{if(taskHold&&(Math.abs(vp.scrollLeft-taskHold.sl)>2||Math.abs(vp.scrollTop-taskHold.st)>2))cancelTaskHold();},{passive:true});
+root.addEventListener('click',e=>{if((taskDrag||Date.now()<taskClickBlock+350)&&e.target.closest?.('[data-edit-task]')){e.preventDefault();e.stopImmediatePropagation();}},true);
 function toggleRanking(){closeMenus();if(!commitDraft())return;rankMemo=null;const k=rankInfo();
  if(k.ranked){const before=rankBefore,same=before&&before.length===d.students.length&&d.students.every(p=>before.includes(p.id));rankBefore=null;const pos=same?new Map(before.map((id,i)=>[id,i])):null;const next=same?[...d.students].sort((a,b)=>pos.get(a.id)-pos.get(b.id)):sortedByName(d.students,'first');mutation(()=>{d.students=next;},same?'Ordre de la liste rétabli.':'Élèves triés par prénom (A–Z).');return;}
  if(!k.enough){notice('Le classement demande au moins deux élèves avec un résultat complet.');return;}
@@ -255,8 +275,8 @@ function startSetup(){const v=dims(),w=Math.min(920,Math.max(320,v.w-64));view.z
 // D1.96 · Le logo « GrilleÉval » ramène à la vue de départ du test (ou du bilan), en glissant, sans rien masquer ni modifier.
 function home(){if(bilanOrigin)return revealBilanResults('open');if(!commitDraft())return;if(overview)leaveOverview();closeMenus();active=null;if(needsSetup())startSetup();else frameStart(true);mark();}
 function transpose(){if(!commitDraft())return;if(overview)leaveOverview();const lower=vp.scrollTop/view.zoom>=(geometry.groups.find(g=>g.kind==='competencies')?.y??Infinity);transposed=!transposed;active=null;draft=null;renderBoard();root.dataset.transposed=String(transposed);$('[data-action="transpose"]').setAttribute('aria-pressed',String(transposed));panTo(X,lower?(geometry.groups.find(g=>g.kind==='competencies')?.y??Y):Y);queueViewSave();notice(transposed?'Élèves en colonnes · exercices en lignes':'Exercices en colonnes · élèves en lignes');}
-function label(kind,id){if(kind==='task'){const t=task(id),i=d.tasks.findIndex(t=>t.id===id);return t?`<button type="button" class="ge-label ge-task-label" data-edit-task="${esc(id)}"><span class="ge-row-index">${num(i)}</span><span class="ge-label-text">${esc(t.title)}<small>/ ${format(t.maxPoints)} pts</small></span><span class="ge-pencil" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M10.9 2.6 13.4 5.1 5.6 12.9l-3.1.6.6-3.1z"/></svg></span>${taskGrip(id)}</button>`:'';}if(kind==='candidate'){const entry=d.catalogue.find(c=>c.id===id);return entry?catalogueLabel(entry):'';}const p=kind==='student',list=p?d.students:d.competencies,index=list.findIndex(x=>x.id===id),entry=list[index];if(!entry)return '';return `<button type="button" class="ge-label ${p?(entry.absent?'ge-absent':''):'ge-descriptor'}" data-edit-${p?'student':'competency'}="${esc(id)}" aria-label="Modifier ${p?'l’élève':'la compétence'} ${index+1}"><span class="ge-row-index">${p?pupilIndex(id,index):'C'+num(index)}</span><span class="ge-label-text">${esc(p?entry.name:entry.text)}</span>${p&&entry.absent?'<small class="ge-absent-tag">absent</small>':''}<span class="ge-pencil" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M10.9 2.6 13.4 5.1 5.6 12.9l-3.1.6.6-3.1z"/></svg></span></button>`;}
-function taskHead(t,index){return `<button type="button" class="ge-task-head" data-edit-task="${esc(t.id)}" title="${esc(t.title+' · / '+format(t.maxPoints)+' pts · modifier cet exercice')}"><span class="ge-task-index">${num(index)}</span><span class="ge-task-name">${esc(t.title)}</span><span class="ge-task-max">/ ${format(t.maxPoints)} pts</span><span class="ge-edit-affordance">${icon('pencil')}</span>${taskGrip(t.id)}</button>`;}
+function label(kind,id){if(kind==='task'){const t=task(id),i=d.tasks.findIndex(t=>t.id===id);return t?`<button type="button" class="ge-label ge-task-label" data-edit-task="${esc(id)}"><span class="ge-row-index">${num(i)}</span><span class="ge-label-text">${esc(t.title)}<small>/ ${format(t.maxPoints)} pts</small></span><span class="ge-pencil" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M10.9 2.6 13.4 5.1 5.6 12.9l-3.1.6.6-3.1z"/></svg></span></button>`:'';}if(kind==='candidate'){const entry=d.catalogue.find(c=>c.id===id);return entry?catalogueLabel(entry):'';}const p=kind==='student',list=p?d.students:d.competencies,index=list.findIndex(x=>x.id===id),entry=list[index];if(!entry)return '';return `<button type="button" class="ge-label ${p?(entry.absent?'ge-absent':''):'ge-descriptor'}" data-edit-${p?'student':'competency'}="${esc(id)}" aria-label="Modifier ${p?'l’élève':'la compétence'} ${index+1}"><span class="ge-row-index">${p?pupilIndex(id,index):'C'+num(index)}</span><span class="ge-label-text">${esc(p?entry.name:entry.text)}</span>${p&&entry.absent?'<small class="ge-absent-tag">absent</small>':''}<span class="ge-pencil" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M10.9 2.6 13.4 5.1 5.6 12.9l-3.1.6.6-3.1z"/></svg></span></button>`;}
+function taskHead(t,index){return `<button type="button" class="ge-task-head" data-edit-task="${esc(t.id)}" title="${esc(t.title+' · / '+format(t.maxPoints)+' pts · cliquer pour modifier · maintenir appuyé pour déplacer')}"><span class="ge-task-index">${num(index)}</span><span class="ge-task-name">${esc(t.title)}</span><span class="ge-task-max">/ ${format(t.maxPoints)} pts</span><span class="ge-edit-affordance">${icon('pencil')}</span></button>`;}
 // D1.30 · Dates affichées et saisies à l’européenne (12.10.2026), stockées en ISO.
 function euroDate(iso){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso||'');return m?`${m[3]}.${m[2]}.${m[1]}`:(iso||'');}
 function isoDate(value){const v=String(value||'').trim();if(!v)return '';let m=/^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(v),y,mo,da;if(m)[,y,mo,da]=m;else{m=/^(\d{1,2})[.\/\-\s](\d{1,2})[.\/\-\s](\d{2}|\d{4})$/.exec(v);if(!m)throw new Error('Date : JJ.MM.AAAA, par exemple 12.10.2026.');[,da,mo,y]=m;if(y.length===2)y='20'+y;}
@@ -1454,7 +1474,7 @@ if(TOP&&window.isSecureContext&&!/^(localhost|127\.0\.0\.1)$/.test(location.host
  try{navigator.serviceWorker?.register('sw.js?v='+encodeURIComponent(APP_VERSION)).catch(()=>{});}catch{}
  // D1.71 · Charger tout de suite les modules utilisés plus tard (bilan, PDF) : une mise à jour publiée pendant
  // la séance ne peut plus mélanger une ancienne et une nouvelle partie de l’application.
- if('serviceWorker' in navigator)setTimeout(()=>{for(const load of [()=>import('./bilan-view.mjs?v=D1.107'),()=>import('./report-pdf.mjs?v='+encodeURIComponent(APP_VERSION)),()=>import('./overview-pdf.mjs?v='+encodeURIComponent(APP_VERSION))])load().catch(()=>{});},1500);
+ if('serviceWorker' in navigator)setTimeout(()=>{for(const load of [()=>import('./bilan-view.mjs?v=D1.108'),()=>import('./report-pdf.mjs?v='+encodeURIComponent(APP_VERSION)),()=>import('./overview-pdf.mjs?v='+encodeURIComponent(APP_VERSION))])load().catch(()=>{});},1500);
  // Stockage durable seulement pour l’application installée (aucune question de Firefox au premier passage).
  try{if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)navigator.storage?.persist?.().catch(()=>{});}catch{}
 }
@@ -1653,7 +1673,7 @@ function currentCamera() {
 
 function loadBilan() {
   if (!bilanLoading) {
-    bilanLoading = import('./bilan-view.mjs?v=D1.107').then(({createBilanWorkspace}) => {
+    bilanLoading = import('./bilan-view.mjs?v=D1.108').then(({createBilanWorkspace}) => {
       bilanPane = createBilanWorkspace({
         getDocument:()=>d, getRevision:()=>revision, esc, icon, euroDate, highlightSearch, foldName,
         displayDescriptor, gradingLevelInk, gradingMenu, verticalGradingAxis, updateGradingAxis, download, notice, chooseFiles:()=>bilanFiles.click(),
