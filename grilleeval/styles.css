@@ -2682,3 +2682,14 @@
 
 /* D1.105 · Écran tactile : toucher « Non enregistré » enregistre ; la bulle d’aide (survol collant de Safari) ne s’affiche pas en plus. */
 @media (hover:none){#ge-canvas button.ge-save.ge-unsaved[data-tip]::after{display:none}}
+/* D1.106 · Trier (A–Z) à côté de « Élèves », Classement à côté de « Résultats · Barème ». */
+#ge-canvas .ge-sort-button{flex:none;border:0;background:transparent;padding:0;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:7px;color:var(--muted);cursor:pointer;list-style:none}
+#ge-canvas .ge-sort-button .ge-line-icon{width:18px;height:18px}
+#ge-canvas .ge-sort-button:hover,#ge-canvas .ge-sort-button.ge-open,#ge-canvas .ge-sort-button:focus-visible{color:var(--blue);background:var(--hover)}
+#ge-canvas .ge-sort-popover{position:fixed;right:auto;min-width:220px;z-index:400;text-align:left}
+#ge-canvas .ge-sort-popover button{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:500;white-space:nowrap}
+#ge-canvas .ge-sort-popover .ge-line-icon{width:17px;height:17px;color:var(--muted);flex:none}
+#ge-canvas .ge-rank-button[aria-pressed="true"]{color:var(--blue);background:var(--accent-soft)}
+#ge-canvas .ge-rank-button:disabled{opacity:.35;cursor:default}
+#ge-canvas.ge-ranked [data-edit-student] .ge-row-index,#ge-canvas.ge-ranked [data-edit-student] .ge-task-index{color:var(--blue);font-weight:600}
+@media(pointer:coarse){#ge-canvas .ge-sort-button{width:40px;height:40px}#ge-canvas .ge-sort-popover button{min-height:44px}}
