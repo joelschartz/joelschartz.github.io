@@ -1,7 +1,7 @@
-import {autoResultsState,paneTitleOffset,descriptorColumnWidth,stickyDescriptor,LIMIT,format,text,points,capacity,parseCode,counts,countText,makeCode,seed,mathDemo,emptyDocument,clone,validate,total,possible,filled,linked,removeTask,toCSV,pasteBlock,pinState,DEMO_CATALOGUE,DEFAULT_GRADING,LEVEL_SCALE_GRADING,LEVEL_COLOURS,LEVEL_SWATCHES,MAX_GRADING_LEVELS,levelColour,addGradingInterval,appendGradingLevel,moveGradingLevel,removeGradingInterval,validateGrading,validateCatalogue,levelFor,pupilResult,competencyResult,resultStats,catalogueSelection,thresholdAt,PLAN_CATALOGUE,PLAN_INFO,cycleRoot,subjectName,matchesCompetency,competencyMeta,encodeDocument,upgradeCatalogue,refreshDefaultDemo} from './model.mjs?v=D1.108';
-import {layoutPage as layoutGarde,toSVG as gardeSVG,buildPDF as buildGardePDF,fileName as gardeFileName,proposal as gardeProposal,needsUnicode,useUnicodeFont} from './pages-garde.mjs?v=D1.108';
-import {PLAN_ONLINE,PLAN_LINKS} from './plan-links.mjs?v=D1.108';
-import {sortedByName,rankedStudents,ranks} from './order.mjs?v=D1.108';
+import {autoResultsState,paneTitleOffset,descriptorColumnWidth,stickyDescriptor,LIMIT,format,text,points,capacity,parseCode,counts,countText,makeCode,seed,mathDemo,emptyDocument,clone,validate,total,possible,filled,linked,removeTask,toCSV,pasteBlock,pinState,DEMO_CATALOGUE,DEFAULT_GRADING,LEVEL_SCALE_GRADING,LEVEL_COLOURS,LEVEL_SWATCHES,MAX_GRADING_LEVELS,levelColour,addGradingInterval,appendGradingLevel,moveGradingLevel,removeGradingInterval,validateGrading,validateCatalogue,levelFor,pupilResult,competencyResult,resultStats,catalogueSelection,thresholdAt,PLAN_CATALOGUE,PLAN_INFO,cycleRoot,subjectName,matchesCompetency,competencyMeta,encodeDocument,upgradeCatalogue,refreshDefaultDemo} from './model.mjs?v=D1.109';
+import {layoutPage as layoutGarde,toSVG as gardeSVG,buildPDF as buildGardePDF,fileName as gardeFileName,proposal as gardeProposal,needsUnicode,useUnicodeFont} from './pages-garde.mjs?v=D1.109';
+import {PLAN_ONLINE,PLAN_LINKS} from './plan-links.mjs?v=D1.109';
+import {sortedByName,rankedStudents,ranks} from './order.mjs?v=D1.109';
 
 const root=document.getElementById('ge-canvas');
 // D1.97 · Pavé numérique tactile (voir plus bas).
@@ -12,7 +12,7 @@ const vp=$('[data-viewport]'),surface=$('.ge-surface'),world=$('[data-world]'),s
 const headPin=$('[data-pin-head]'),headInner=$('[data-pin-head-inner]'),labelsPin=$('[data-pin-labels]'),cornerPin=$('[data-pin-corner]');
 const dialog=$('[data-dialog]'),codeInput=$('[data-document-title]'),fileInput=$('[data-file]');
 // D1.53 · Version web : mêmes fichiers sur claude.ai (dans un cadre) et sur un hébergement propre (GitHub Pages).
-const APP_VERSION='D1.108',PLAN_PDF='https://www.script.lu/sites/default/files/2026-02/Plan%20d%27etudes%20-%20Enseignement%20fondamental%20%282026%29.pdf',JSPDF_CDN='https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
+const APP_VERSION='D1.109',PLAN_PDF='https://www.script.lu/sites/default/files/2026-02/Plan%20d%27etudes%20-%20Enseignement%20fondamental%20%282026%29.pdf',JSPDF_CDN='https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
 const TOP=(()=>{try{return window.top===window;}catch{return false;}})();
 // D1.59 · Version de développement sur GitHub (/grilleeval-dev/) : même adresse que la version des collègues, donc stockage séparé.
 const DEV=(()=>{try{return /\/grilleeval-dev\//.test(location.pathname);}catch{return false;}})(),STORE_NS=DEV?'dev:':'';
@@ -192,26 +192,42 @@ function rankButton(){const k=rankInfo();return `<button type="button" class="ge
 function syncRanking(){rankMemo=null;const k=rankInfo();root.classList.toggle('ge-ranked',k.ranked);for(const b of root.querySelectorAll('[data-rank-toggle]')){b.setAttribute('aria-pressed',String(k.ranked));b.disabled=!k.enough&&!k.ranked;b.title=rankTitle(k);}
  for(const n of root.querySelectorAll('[data-edit-student] .ge-row-index,[data-edit-student] .ge-task-index')){const id=n.closest('[data-edit-student]').dataset.editStudent,i=d.students.findIndex(p=>p.id===id);if(i<0)continue;const v=pupilIndex(id,i,n.classList.contains('ge-task-index'));if(n.textContent!==v)n.textContent=v;}}
 function sortStudents(by){closeSortMenu();closeMenus();if(!commitDraft())return;rankBefore=null;const next=sortedByName(d.students,by);if(next.every((p,i)=>p.id===d.students[i].id)){notice(by==='last'?'Les élèves sont déjà triés par nom de famille.':'Les élèves sont déjà triés par prénom.');syncRanking();return;}mutation(()=>{d.students=next;},by==='last'?'Élèves triés par nom de famille (A–Z).':'Élèves triés par prénom (A–Z).');}
-// D1.108 · Déplacer un exercice : maintenir appuyé sur son en-tête (½ s), puis glisser ; les autres s’écartent.
+// D1.108/D1.109 · Réordonner par appui long (½ s), puis glisser ; les autres s’écartent en douceur.
+// Exercices ; compétences personnalisées (entre elles, dans leur groupe) ; dans le bilan, compétences quand toutes sont personnalisées.
 // Un glissement immédiat continue de déplacer le plan. Aussi : « Position » dans la fenêtre de l’exercice.
 const TASK_HOLD=450,TASK_SLOP=5;
 let taskHold=null,taskDrag=null,taskClickBlock=0;
 const taskSel=id=>CSS.escape(id);
-function taskAxisOf(h){if(!h||!d.tasks.length||d.tasks.length<2)return null;if(!transposed&&h.classList.contains('ge-task-head'))return 'x';if(transposed&&h.classList.contains('ge-task-label'))return 'y';return null;}
-function taskUnits(axis){return d.tasks.map(t=>{const el=axis==='x'?board.querySelector(`.ge-points-sheet th[data-column="${taskSel(t.id)}"]`):board.querySelector(`.ge-points-sheet tr[data-row-kind="task"][data-row-id="${taskSel(t.id)}"]`);return el?{id:t.id,start:axis==='x'?el.offsetLeft:el.offsetTop,size:axis==='x'?el.offsetWidth:el.offsetHeight}:null;});}
-function taskNodes(id,axis){const q=taskSel(id),list=axis==='x'?[...root.querySelectorAll(`[data-column="${q}"]`)]:[...board.querySelectorAll(`tr[data-row-kind="task"][data-row-id="${q}"]`)];for(const h of root.querySelectorAll(`[data-edit-task="${q}"]`))if(!h.closest(axis==='x'?'[data-column]':'tr'))list.push(h);return list;}
+function moveIds(ids,f,to){const next=[...ids];const [x]=next.splice(f,1);next.splice(to,0,x);return next;}
+function taskSpec(h){if(!h||d.tasks.length<2)return null;const axis=!transposed&&h.classList.contains('ge-task-head')?'x':transposed&&h.classList.contains('ge-task-label')?'y':null;if(!axis)return null;
+ return {axis,id:h.dataset.editTask,ids:d.tasks.map(t=>t.id),
+  el:id=>axis==='x'?board.querySelector(`.ge-points-sheet th[data-column="${taskSel(id)}"]`):board.querySelector(`.ge-points-sheet tr[data-row-kind="task"][data-row-id="${taskSel(id)}"]`),
+  nodes:id=>{const q=taskSel(id),list=axis==='x'?[...root.querySelectorAll(`[data-column="${q}"]`)]:[...board.querySelectorAll(`tr[data-row-kind="task"][data-row-id="${q}"]`)];for(const x of root.querySelectorAll(`[data-edit-task="${q}"]`))if(!x.closest(axis==='x'?'[data-column]':'tr'))list.push(x);return list;},
+  commit:(f,to)=>mutation(()=>{const [x]=d.tasks.splice(f,1);d.tasks.splice(to,0,x);},`Exercice déplacé en position ${to+1}.`)};}
+// Compétences personnalisées : seulement entre les personnalisées voisines du même groupe (le plan d’études garde son ordre).
+function freeCompetencySpec(h){const id=h?.dataset.editCompetency,c=id&&competency(id);if(!c||c.catalogueId)return null;
+ const row=board.querySelector(`tr[data-row-kind="competency"][data-row-id="${taskSel(id)}"]`);if(!row)return null;
+ const free=r=>r?.dataset.rowKind==='competency'&&competency(r.dataset.rowId)&&!competency(r.dataset.rowId).catalogueId;
+ let first=row;while(free(first.previousElementSibling))first=first.previousElementSibling;const rows=[];for(let r=first;free(r);r=r.nextElementSibling)rows.push(r);if(rows.length<2)return null;
+ const ids=rows.map(r=>r.dataset.rowId);
+ return {axis:'y',id,ids,el:k=>board.querySelector(`tr[data-row-kind="competency"][data-row-id="${taskSel(k)}"]`),
+  nodes:k=>{const list=[...board.querySelectorAll(`tr[data-row-kind="competency"][data-row-id="${taskSel(k)}"]`)];for(const x of root.querySelectorAll(`[data-edit-competency="${taskSel(k)}"]`))if(!x.closest('tr'))list.push(x.closest('.ge-compact-descriptor')||x);return list;},
+  commit:(f,to)=>{const next=moveIds(ids,f,to),slots=ids.map(k=>d.competencies.findIndex(c=>c.id===k)).sort((a,b)=>a-b),objs=next.map(k=>competency(k));mutation(()=>{slots.forEach((slot,i)=>{d.competencies[slot]=objs[i];});},'Compétence déplacée.');}};}
+function reorderSpec(target){if(bilanOrigin)return bilanPane?.reorderSpec?.(target)||null;const t=target.closest?.('[data-edit-task]');if(t)return taskSpec(t);const c=target.closest?.('[data-edit-competency]');if(c)return freeCompetencySpec(c);return null;}
+function cancelTaskHold(){if(!taskHold)return;clearTimeout(taskHold.timer);clearTimeout(taskHold.press);taskHold.press?.node?.classList.remove('ge-task-pressing');taskHold.head.classList.remove('ge-task-pressing');taskHold=null;}
 function taskShift(nodes,v,axis){const value=v?(axis==='x'?`${v}px 0`:`0 ${v}px`):'';for(const n of nodes)if(n.style.translate!==value)n.style.translate=value;}
-function cancelTaskHold(){if(!taskHold)return;clearTimeout(taskHold.timer);clearTimeout(taskHold.press);taskHold.head.classList.remove('ge-task-pressing');taskHold=null;}
 function liftTask(){const h=taskHold;taskHold=null;if(!h)return;h.head.classList.remove('ge-task-pressing');
- if(pan?.dragging||Math.abs(vp.scrollLeft-h.sl)>2||Math.abs(vp.scrollTop-h.st)>2||dialog.open||!h.head.isConnected)return;if(pan)endPan();if(!commitDraft())return;closeMenus();
- const axis=h.axis,units=taskUnits(axis);if(units.some(u=>!u))return;const from=d.tasks.findIndex(t=>t.id===h.id);if(from<0)return;
- const nodes=new Map(d.tasks.map(t=>[t.id,taskNodes(t.id,axis)]));
- taskDrag={id:h.id,axis,from,to:from,units,nodes,x:h.x,y:h.y,x0:h.x,y0:h.y,sl:vp.scrollLeft,st:vp.scrollTop,pointer:h.pointer,touch:h.touch,offset:0};
- root.classList.add('ge-task-reordering');for(const [id,list]of nodes)for(const n of list)n.classList.add(id===h.id?'ge-task-lifted':'ge-task-shiftable');
+ if(pan?.dragging||Math.abs(vp.scrollLeft-h.sl)>2||Math.abs(vp.scrollTop-h.st)>2||dialog.open||!h.head.isConnected)return;const spec=reorderSpec(h.head);if(!spec)return;if(pan)endPan();if(!bilanOrigin&&!commitDraft())return;closeMenus();
+ const axis=spec.axis,els=spec.ids.map(spec.el);if(els.some(e=>!e))return;const from=spec.ids.indexOf(spec.id);if(from<0)return;
+ const units=els.map((el,k)=>({id:spec.ids[k],start:axis==='x'?el.offsetLeft:el.offsetTop,size:axis==='x'?el.offsetWidth:el.offsetHeight}));
+ const r=els[from].getBoundingClientRect(),scale=(axis==='x'?r.width/(els[from].offsetWidth||1):r.height/(els[from].offsetHeight||1))||1;
+ const nodes=new Map(spec.ids.map(id=>[id,spec.nodes(id)]));
+ taskDrag={spec,id:spec.id,axis,from,to:from,units,nodes,scale,x:h.x,y:h.y,x0:h.x,y0:h.y,sl:vp.scrollLeft,st:vp.scrollTop,pointer:h.pointer,touch:h.touch,offset:0};
+ root.classList.add('ge-task-reordering');for(const [id,list]of nodes)for(const n of list)n.classList.add(id===spec.id?'ge-task-lifted':'ge-task-shiftable');
  taskDrag.raf=requestAnimationFrame(taskDragTick);}
-function taskDragUpdate(){const t=taskDrag;if(!t)return;const z=view.zoom||1,U=t.units,f=t.from;
+function taskDragUpdate(){const t=taskDrag;if(!t)return;const z=t.scale,U=t.units,f=t.from;
  t.offset=t.axis==='x'?((t.x-t.x0)+(vp.scrollLeft-t.sl))/z:((t.y-t.y0)+(vp.scrollTop-t.st))/z;
- const lo=-U[f].start,hi=U.at(-1).start+U.at(-1).size-U[f].start-U[f].size;t.offset=Math.max(lo-U[f].size*.5,Math.min(hi+U[f].size*.5,t.offset));
+ const lo=U[0].start-U[f].start,hi=U.at(-1).start+U.at(-1).size-U[f].start-U[f].size;t.offset=Math.max(lo-U[f].size*.5,Math.min(hi+U[f].size*.5,t.offset));
  const center=U[f].start+U[f].size/2+t.offset;let to=0;for(let k=0;k<U.length;k++)if(k!==f&&U[k].start+U[k].size/2<center)to++;t.to=to;
  taskShift(t.nodes.get(t.id),t.offset,t.axis);
  for(let k=0;k<U.length;k++){if(k===f)continue;const v=f<k&&k<=to?-U[f].size:to<=k&&k<f?U[f].size:0;taskShift(t.nodes.get(U[k].id),v,t.axis);}}
@@ -224,9 +240,9 @@ function dropTask(apply){const t=taskDrag;if(!t||t.dropping)return;t.dropping=tr
  const lifted=t.nodes.get(t.id);for(const n of lifted)n.classList.add('ge-task-settling');taskShift(lifted,final,t.axis);
  setTimeout(()=>{taskDrag=null;root.classList.remove('ge-task-reordering');
   for(const list of t.nodes.values())for(const n of list){n.style.translate='';n.classList.remove('ge-task-lifted','ge-task-shiftable','ge-task-settling');}
-  if(to!==f)mutation(()=>{const [x]=d.tasks.splice(f,1);d.tasks.splice(to,0,x);},`Exercice déplacé en position ${to+1}.`);},matchMedia?.('(prefers-reduced-motion: reduce)').matches?0:190);}
-root.addEventListener('pointerdown',e=>{if(taskDrag||e.button>0||e.isPrimary===false)return;const head=e.target.closest?.('[data-edit-task]'),axis=taskAxisOf(head);if(!axis)return;cancelTaskHold();
- taskHold={head,axis,id:head.dataset.editTask,x:e.clientX,y:e.clientY,pointer:e.pointerId,touch:e.pointerType==='touch',sl:vp.scrollLeft,st:vp.scrollTop};
+  if(to!==f)t.spec.commit(f,to);},matchMedia?.('(prefers-reduced-motion: reduce)').matches?0:190);}
+root.addEventListener('pointerdown',e=>{if(taskDrag||e.button>0||e.isPrimary===false)return;const head=e.target.closest?.('[data-edit-task],[data-edit-competency],[data-bilan-reorder]');if(!head||!reorderSpec(head))return;cancelTaskHold();
+ taskHold={head,x:e.clientX,y:e.clientY,pointer:e.pointerId,touch:e.pointerType==='touch',sl:vp.scrollLeft,st:vp.scrollTop};
  taskHold.press=setTimeout(()=>taskHold?.head.classList.add('ge-task-pressing'),140);taskHold.timer=setTimeout(liftTask,TASK_HOLD);},true);
 function taskPointer(x,y){if(taskHold&&Math.hypot(x-taskHold.x,y-taskHold.y)>TASK_SLOP)cancelTaskHold();if(taskDrag&&!taskDrag.dropping){taskDrag.x=x;taskDrag.y=y;taskDragUpdate();}}
 document.addEventListener('pointermove',e=>{if(taskHold&&e.pointerId===taskHold.pointer||taskDrag&&e.pointerId===taskDrag.pointer){if(taskDrag)e.preventDefault();taskPointer(e.clientX,e.clientY);}},{passive:false,capture:true});
@@ -236,9 +252,9 @@ document.addEventListener('pointercancel',e=>{if(taskHold&&e.pointerId===taskHol
 document.addEventListener('touchend',e=>{if(taskDrag?.touch&&!e.touches.length)dropTask(true);},true);
 document.addEventListener('touchcancel',()=>{if(taskDrag?.touch)dropTask(false);cancelTaskHold();},true);
 document.addEventListener('keydown',e=>{if(taskDrag&&e.key==='Escape'){e.preventDefault();e.stopPropagation();dropTask(false);}},true);
-document.addEventListener('contextmenu',e=>{if(taskHold||taskDrag||e.target.closest?.('[data-edit-task]')&&TOUCH_PAD)e.preventDefault();},true);
+document.addEventListener('contextmenu',e=>{if(taskHold||taskDrag||TOUCH_PAD&&e.target.closest?.('[data-edit-task],[data-edit-competency],[data-bilan-reorder]'))e.preventDefault();},true);
 vp.addEventListener('scroll',()=>{if(taskHold&&(Math.abs(vp.scrollLeft-taskHold.sl)>2||Math.abs(vp.scrollTop-taskHold.st)>2))cancelTaskHold();},{passive:true});
-root.addEventListener('click',e=>{if((taskDrag||Date.now()<taskClickBlock+350)&&e.target.closest?.('[data-edit-task]')){e.preventDefault();e.stopImmediatePropagation();}},true);
+root.addEventListener('click',e=>{if((taskDrag||Date.now()<taskClickBlock+350)&&e.target.closest?.('[data-edit-task],[data-edit-competency],[data-bilan-reorder]')){e.preventDefault();e.stopImmediatePropagation();}},true);
 function toggleRanking(){closeMenus();if(!commitDraft())return;rankMemo=null;const k=rankInfo();
  if(k.ranked){const before=rankBefore,same=before&&before.length===d.students.length&&d.students.every(p=>before.includes(p.id));rankBefore=null;const pos=same?new Map(before.map((id,i)=>[id,i])):null;const next=same?[...d.students].sort((a,b)=>pos.get(a.id)-pos.get(b.id)):sortedByName(d.students,'first');mutation(()=>{d.students=next;},same?'Ordre de la liste rétabli.':'Élèves triés par prénom (A–Z).');return;}
  if(!k.enough){notice('Le classement demande au moins deux élèves avec un résultat complet.');return;}
@@ -1474,7 +1490,7 @@ if(TOP&&window.isSecureContext&&!/^(localhost|127\.0\.0\.1)$/.test(location.host
  try{navigator.serviceWorker?.register('sw.js?v='+encodeURIComponent(APP_VERSION)).catch(()=>{});}catch{}
  // D1.71 · Charger tout de suite les modules utilisés plus tard (bilan, PDF) : une mise à jour publiée pendant
  // la séance ne peut plus mélanger une ancienne et une nouvelle partie de l’application.
- if('serviceWorker' in navigator)setTimeout(()=>{for(const load of [()=>import('./bilan-view.mjs?v=D1.108'),()=>import('./report-pdf.mjs?v='+encodeURIComponent(APP_VERSION)),()=>import('./overview-pdf.mjs?v='+encodeURIComponent(APP_VERSION))])load().catch(()=>{});},1500);
+ if('serviceWorker' in navigator)setTimeout(()=>{for(const load of [()=>import('./bilan-view.mjs?v=D1.109'),()=>import('./report-pdf.mjs?v='+encodeURIComponent(APP_VERSION)),()=>import('./overview-pdf.mjs?v='+encodeURIComponent(APP_VERSION))])load().catch(()=>{});},1500);
  // Stockage durable seulement pour l’application installée (aucune question de Firefox au premier passage).
  try{if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)navigator.storage?.persist?.().catch(()=>{});}catch{}
 }
@@ -1673,7 +1689,7 @@ function currentCamera() {
 
 function loadBilan() {
   if (!bilanLoading) {
-    bilanLoading = import('./bilan-view.mjs?v=D1.108').then(({createBilanWorkspace}) => {
+    bilanLoading = import('./bilan-view.mjs?v=D1.109').then(({createBilanWorkspace}) => {
       bilanPane = createBilanWorkspace({
         getDocument:()=>d, getRevision:()=>revision, esc, icon, euroDate, highlightSearch, foldName,
         displayDescriptor, gradingLevelInk, gradingMenu, verticalGradingAxis, updateGradingAxis, download, notice, chooseFiles:()=>bilanFiles.click(),

@@ -2695,8 +2695,8 @@
 @media(pointer:coarse){#ge-canvas .ge-sort-button{width:40px;height:40px}#ge-canvas .ge-sort-popover button{min-height:44px}}
 
 /* D1.108 · Maintenir appuyé sur un exercice pour le déplacer : il se soulève, les autres s’écartent en douceur. */
-#ge-canvas .ge-task-head,#ge-canvas .ge-task-label{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
-#ge-canvas .ge-task-head.ge-task-pressing,#ge-canvas .ge-task-label.ge-task-pressing{transition:transform .3s ease,background-color .3s;transform:scale(.96);background:var(--accent-soft)}
+#ge-canvas .ge-task-head,#ge-canvas .ge-task-label,#ge-canvas [data-edit-competency],#ge-canvas [data-bilan-reorder]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+#ge-canvas .ge-task-pressing{transition:transform .3s ease,background-color .3s;transform:scale(.96);background:var(--accent-soft)}
 #ge-canvas.ge-task-reordering,#ge-canvas.ge-task-reordering *{cursor:grabbing!important}
 #ge-canvas .ge-task-shiftable{transition:translate .2s cubic-bezier(.2,.7,.2,1)}
 #ge-canvas .ge-task-lifted{position:relative;z-index:30;background-color:color-mix(in srgb,var(--blue) 9%,var(--paper))!important}
@@ -2705,3 +2705,6 @@
 #ge-canvas tr.ge-task-lifted>*{background-color:color-mix(in srgb,var(--blue) 9%,var(--paper))!important}
 #ge-canvas .ge-task-settling{transition:translate .19s cubic-bezier(.2,.7,.2,1)}
 @media(prefers-reduced-motion:reduce){#ge-canvas .ge-task-shiftable,#ge-canvas .ge-task-settling{transition:none}}
+/* D1.109 · Bilan : classement des élèves (rangs en bleu). */
+#ge-canvas .ge-bilan-pupil small.ge-bilan-rank{color:var(--blue);font-weight:600}
+#ge-canvas .ge-bilan-grading .ge-rank-button{width:32px;height:32px;display:grid;place-items:center;padding:0;flex:none}

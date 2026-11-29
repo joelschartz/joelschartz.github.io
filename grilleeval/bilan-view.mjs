@@ -1,7 +1,7 @@
-import {buildBilan, bilanCSV, weightOf} from './bilan.mjs?v=D1.108';
-import {format, levelColour, levelFor, validate} from './model.mjs?v=D1.108';
-import {validateGrading} from './analysis.mjs?v=D1.108';
-import {descriptorColumnWidth} from './descriptor-layout.mjs?v=D1.108';
+import {buildBilan, bilanCSV, weightOf} from './bilan.mjs?v=D1.109';
+import {format, levelColour, levelFor, validate} from './model.mjs?v=D1.109';
+import {validateGrading} from './analysis.mjs?v=D1.109';
+import {descriptorColumnWidth} from './descriptor-layout.mjs?v=D1.109';
 
 export function createBilanWorkspace({
   getDocument, getRevision, esc, icon, euroDate, highlightSearch, foldName, displayDescriptor,
@@ -13,6 +13,8 @@ export function createBilanWorkspace({
   let listedTests = [], liveTest = null, listQuery = '';
   let manualScope = false, current = null, shown = [];
   let renderedRevision = -1, dirty = true;
+  // D1.109 · Classement des élèves (vue seulement) ; ordre des compétences quand toutes sont personnalisées (gardé dans le fichier).
+  let rankPupils = false, compOrder = [];
   // D1.62 · Un seul barème : celui du test ouvert (d.grading). Le bilan n’a plus de barème propre.
   let grading = null, catalogue = null;
   let detailRow = null, detailsTrigger = null;
@@ -24,12 +26,12 @@ export function createBilanWorkspace({
   let bilanId = '', savedSignature = '';
   const hash = text => { let h = 2166136261; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + ':' + text.length; };
   function signature() {
-    return hash(JSON.stringify({tests:[...tests.values()].map(t => [t.id, String(t.weight), hash(JSON.stringify(t.doc))])}));
+    return hash(JSON.stringify({tests:[...tests.values()].map(t => [t.id, String(t.weight), hash(JSON.stringify(t.doc))]), ...(compOrder.length ? {order:compOrder} : {})}));
   }
   function exportBilan() {
     if (!bilanId) bilanId = 'b-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     return {type:'grilleeval.bilan', schemaVersion:1, bilanId, title:'Bilan des compétences', savedAt:new Date().toISOString(),
-      grading:grading || getDocument().grading || null, tests:[...tests.values()].map(t => ({weight:String(t.weight), doc:t.doc}))};
+      grading:grading || getDocument().grading || null, tests:[...tests.values()].map(t => ({weight:String(t.weight), doc:t.doc})), ...(compOrder.length ? {order:[...compOrder]} : {})};
   }
   function readBilan(raw) {
     const data = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -37,13 +39,13 @@ export function createBilanWorkspace({
     if (data.schemaVersion !== 1 || !Array.isArray(data.tests)) throw new Error('Version de bilan non prise en charge.');
     const list = data.tests.map(t => { const doc = validate(JSON.stringify(t.doc)); const id = evaluationKey(doc); return {id, doc, weight:String(t.weight ?? '1')}; });
     const grade = data.grading ? validateGrading(data.grading) : null;
-    return {list, grading:grade, bilanId:String(data.bilanId || '')};
+    return {list, grading:grade, bilanId:String(data.bilanId || ''), order:Array.isArray(data.order) ? data.order.filter(k => typeof k === 'string') : []};
   }
   function loadBilan(data, {undoable = true, saved = true} = {}) {
     if (undoable) record();
     tests.clear();
     for (const t of data.list) tests.set(t.id, t);
-    bilanId = data.bilanId; weightSession = null;
+    bilanId = data.bilanId; weightSession = null; compOrder = [...(data.order || [])];
     changed();
     savedSignature = saved ? signature() : '';
     onChange();
@@ -51,7 +53,7 @@ export function createBilanWorkspace({
   function isDirty() { return tests.size > 0 && signature() !== savedSignature; }
   function markSaved() { savedSignature = signature(); onChange(); }
   function snapshot() {
-    return {tests:[...tests.values()].map(t => ({...t})), grading:getDocument().grading};
+    return {tests:[...tests.values()].map(t => ({...t})), grading:getDocument().grading, order:[...compOrder]};
   }
   function record() {
     past.push(snapshot());
@@ -62,6 +64,7 @@ export function createBilanWorkspace({
   function restore(state) {
     tests.clear();
     for (const t of state.tests) tests.set(t.id, {...t});
+    compOrder = [...(state.order || [])];
     if (state.grading && JSON.stringify(state.grading) !== JSON.stringify(getDocument().grading)) setGrading(state.grading);
     weightSession = null;
     changed();
@@ -86,6 +89,17 @@ export function createBilanWorkspace({
   function bilanResult(r,tip=''){if(!r||r.percent==null)return `<div class="ge-competency-result ge-bilan-result" data-result-state="unassociated"${tip?` title="${esc(tip)}"`:''}><strong class="ge-result-label">—</strong></div>`;
    const label=r.level==null?'':grading.labels[r.level];return `<div class="ge-competency-result ge-bilan-result" data-bilan-score="${r.percent}" data-level="${r.level??''}" style="--lv:${gradingLevelInk(r.level,grading)}"${tip?` title="${esc(tip)}"`:''}><strong class="ge-result-label">${esc(shortLevel(label))}</strong><small class="ge-result-percent">${bilanPercent(r.percent)}</small><i><b style="width:${Math.max(0,Math.min(100,r.percent))}%;background:${levelColour(grading,r.level)}"></b></i></div>`;}
   function bilanSections(list){const sections=[];for(const c of list){let s=sections.find(x=>x.name===c.section);if(!s)sections.push(s={name:c.section,items:[]});s.items.push(c);}return sections;}
+  function displayPupils(){if(!rankPupils)return current.pupils;const v=p=>p.overall?.percent;return [...current.pupils].sort((a,b)=>(v(a)==null)-(v(b)==null)||(v(b)??0)-(v(a)??0)||a.order-b.order);}
+  function pupilRanks(){const out=new Map();let prev=null,rank=0,i=0;for(const p of displayPupils()){const v=p.overall?.percent;if(v==null)break;i++;const r=Math.round(v*1e4)/1e4;if(r!==prev)rank=i;prev=r;out.set(p.key,rank);}return out;}
+  function rankable(){return current.pupils.filter(p=>p.overall?.percent!=null).length>=2;}
+  function rankButton(){const ok=rankable();return `<button type="button" class="ge-button ge-grading-button ge-rank-button" data-bilan-rank data-direct-control aria-pressed="${rankPupils}" aria-label="Classement" title="${rankPupils?'Classement affiché · cliquer pour revenir à l’ordre de la liste':ok?'Classer les élèves par résultat':'Classement : il faut au moins deux élèves avec un résultat'}"${ok||rankPupils?'':' disabled'}>${icon('rank')}</button>`;}
+  function allFree(){return Boolean(current?.competencies.length)&&current.competencies.every(c=>c.kind==='libre');}
+  function applyOrder(){if(!compOrder.length||!allFree())return;const idx=new Map(compOrder.map((k,i)=>[k,i]));current.competencies.sort((a,b)=>(idx.get(a.key)??1e6)-(idx.get(b.key)??1e6));}
+  function reorderSpec(target){const th=target.closest?.('[data-bilan-reorder]');if(!th||!visual.contains(th)||!allFree())return null;if(detailRow)closeDetails();const row=th.closest('tr[data-bilan-key]');if(!row)return null;
+   let first=row;while(first.previousElementSibling?.dataset.bilanKey)first=first.previousElementSibling;const ids=[];for(let r=first;r?.dataset.bilanKey;r=r.nextElementSibling)ids.push(r.dataset.bilanKey);if(ids.length<2)return null;
+   const el=k=>visual.querySelector(`tr[data-bilan-key="${CSS.escape(k)}"]`);
+   return {axis:'y',id:row.dataset.bilanKey,ids,el,nodes:k=>[el(k)].filter(Boolean),commit:(f,to)=>{const next=[...ids];const [x]=next.splice(f,1);next.splice(to,0,x);
+    const full=current.competencies.map(c=>c.key),slots=ids.map(k=>full.indexOf(k)).sort((a,b)=>a-b);slots.forEach((slot,i)=>{full[slot]=next[i];});record();compOrder=full;changed();notice('Compétence déplacée.');}};}
   function bilanLevelName(c){return c.kind==='avance'?'Avancé':c.kind==='libre'?'Libre':'Socle';}
   function sectionToggle(section) {
     return `<button type="button" class="ge-bilan-fold" data-bilan-fold="${esc(section.name)}" aria-expanded="${!folded.has(section.name)}">
@@ -110,7 +124,7 @@ export function createBilanWorkspace({
   }
 
   function bilanDescriptor(c) {
-    return `<th scope="row" class="ge-bilan-desc" title="${esc(c.text)}"><div class="ge-bilan-pin"><span>${highlightSearch(displayDescriptor(c.text),search)}</span>${competencyMeta(c)}</div></th>`;
+    return `<th scope="row" class="ge-bilan-desc" title="${esc(c.text)}${allFree()?' · maintenir appuyé pour déplacer':''}"${allFree()?' data-bilan-reorder':''}><div class="ge-bilan-pin"><span>${highlightSearch(displayDescriptor(c.text),search)}</span>${competencyMeta(c)}</div></th>`;
   }
 
   function describeGraphic(label,percent,status,note) {
@@ -163,7 +177,7 @@ export function createBilanWorkspace({
           c.evaluations.has(e.id) ? '<small title="Résultat incomplet ou élève absent">incomplet</small>' : '<small class="ge-bilan-none">—</small>'}</td>`;
       });
     } else {
-      cells = current.pupils.map(p=>{
+      cells = displayPupils().map(p=>{
         const x = current.cell(p.key,c.key);
         const content = bilanResult(x,x ? '' : p.name + ' · pas de résultat complet');
         return `<td>${detailTrigger(content,p,c,x)}</td>`;
@@ -171,13 +185,13 @@ export function createBilanWorkspace({
     }
     const subject = person ? person.name : 'Moyenne de la classe';
     const bar = graphic({label:subject + ' · ' + displayDescriptor(c.text),percent:result?.percent});
-    return `<tr>${bilanDescriptor(c)}${cells.join('')}<td class="ge-bilan-class">${person ? detailTrigger(bar,person,c,result) : bar}</td></tr>`;
+    return `<tr data-bilan-key="${esc(c.key)}">${bilanDescriptor(c)}${cells.join('')}<td class="ge-bilan-class">${person ? detailTrigger(bar,person,c,result) : bar}</td></tr>`;
   }
 
   function columnAxis(person) {
     return `<th scope="row" class="ge-bilan-corner ge-bilan-axis-cell"><div class="ge-bilan-pin">
       <section class="ge-bilan-grading" aria-label="Barème">
-        <div class="ge-vertical-heading">${paneHeading('chart','Résultats · Barème',null,true,'<span class="ge-bilan-heading-prefix">Résultats · </span>Barème')}${gradingMenu()}</div>
+        <div class="ge-vertical-heading">${paneHeading('chart','Résultats · Barème',null,true,'<span class="ge-bilan-heading-prefix">Résultats · </span>Barème')}${person?'':rankButton()}${gradingMenu()}</div>
         <div data-bilan-axis>${verticalGradingAxis(grading)}</div>
         <small class="ge-bilan-axis-caption">${person ? 'Score global par test' : 'Moyenne pondérée<span> des tests complets</span>'}</small>
       </section></div></th>`;
@@ -187,10 +201,11 @@ export function createBilanWorkspace({
     const person = pupil ? current.pupils.find(p=>p.key===pupil) : null;
     const n = person ? current.used.length : current.pupils.length;
     const columns = n+2;
-    const top = person ? current.used.map(e=>testColumn(person,e)) : current.pupils.map(overallColumn);
+    const pupils = displayPupils(), ranks = rankPupils ? pupilRanks() : null;
+    const top = person ? current.used.map(e=>testColumn(person,e)) : pupils.map(overallColumn);
     const names = person ? current.used.map(e=>`<th scope="col"><small>${esc([e.doc.date ? euroDate(e.doc.date) : '',weightOf(e.weight)!==1 ? '× '+format(weightOf(e.weight)) : ''].filter(Boolean).join(' · '))}</small><span>${esc(e.doc.title)}</span></th>`) :
-      current.pupils.map((p,i)=>`<th scope="col"><button type="button" class="ge-bilan-pupil" data-bilan-pupil="${esc(p.key)}" title="Voir le bilan de ${esc(p.name)}">
-        <small>${String(i+1).padStart(2,'0')}</small><span>${esc(p.name)}</span></button></th>`);
+      pupils.map((p,i)=>`<th scope="col"><button type="button" class="ge-bilan-pupil" data-bilan-pupil="${esc(p.key)}" title="Voir le bilan de ${esc(p.name)}">
+        <small${ranks?' class="ge-bilan-rank"':''}>${ranks?(ranks.has(p.key)?ranks.get(p.key):'–'):String(i+1).padStart(2,'0')}</small><span>${esc(p.name)}</span></button></th>`);
     let rows = bilanSections(shown).map(section=>bilanSectionRow(section,columns) +
       (folded.has(section.name) ? '' : section.items.map(c=>resultRow(c,person)).join(''))).join('');
     if (!rows) {
@@ -395,6 +410,7 @@ export function createBilanWorkspace({
       const ranks = new Map(catalogue.map((c, i) => [c.id, i]));
       current = buildBilan(list, grading, {rank:c => ranks.get(c.catalogueId)});
       current.used = list.filter(e => weightOf(e.weight) > 0);
+      applyOrder();
       drawCollisions();
       drawControls();
       drawResults();
@@ -567,6 +583,7 @@ export function createBilanWorkspace({
     }
     if ('bilanCell' in action) return showDetails(button);
     if ('bilanBreakdownClose' in action) return closeDetails(true);
+    if ('bilanRank' in action) { rankPupils = !rankPupils; notice(rankPupils ? 'Élèves classés du meilleur résultat au moins bon.' : 'Ordre de la liste rétabli.'); return drawResults(); }
     if ('bilanScope' in action) { scope = action.bilanScope; manualScope = true; drawControls(); return drawResults(); }
     if ('bilanFold' in action) {
       const section = action.bilanFold;
@@ -649,7 +666,7 @@ export function createBilanWorkspace({
   }
   return {
     element, selection, results, sync, addFiles, applyGrading, previewGrading, includeOpen, clearTests, exportCSV,
-    exportBilan, isDirty, markSaved, reportData, newBilan:()=>{ if (!tests.size) return false; record(); tests.clear(); bilanId = ''; changed(); savedSignature = signature(); onChange(); return true; },
+    exportBilan, isDirty, markSaved, reportData, reorderSpec, newBilan:()=>{ if (!tests.size) return false; record(); tests.clear(); bilanId = ''; compOrder = []; rankPupils = false; changed(); savedSignature = signature(); onChange(); return true; },
     undo:()=>step(true), redo:()=>step(false), canUndo:()=>past.length > 0, canRedo:()=>future.length > 0,
     canExport:()=>Boolean(current && shown.length),
     pupilCount:()=>current?.pupils.length ?? 0, resize:()=>{ if (current) sizeDescriptors(); },
