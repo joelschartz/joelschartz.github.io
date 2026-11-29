@@ -2679,3 +2679,6 @@
 #ge-canvas .ge-numpad .ge-numpad-enter:active{background:color-mix(in srgb,var(--accent) 80%,#000)}
 /* D1.99 · case choisie au pavé (tablette), sans focus réel */
 #ge-canvas .ge-grade.ge-pad-cell{outline:2px solid var(--accent);outline-offset:-2px;border-radius:7px;background:var(--paper);color:var(--ink);caret-color:transparent}
+
+/* D1.105 · Écran tactile : toucher « Non enregistré » enregistre ; la bulle d’aide (survol collant de Safari) ne s’affiche pas en plus. */
+@media (hover:none){#ge-canvas button.ge-save.ge-unsaved[data-tip]::after{display:none}}
