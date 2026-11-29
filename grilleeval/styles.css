@@ -2708,3 +2708,7 @@
 /* D1.109 · Bilan : classement des élèves (rangs en bleu). */
 #ge-canvas .ge-bilan-pupil small.ge-bilan-rank{color:var(--blue);font-weight:600}
 #ge-canvas .ge-bilan-grading .ge-rank-button{width:32px;height:32px;display:grid;place-items:center;padding:0;flex:none}
+
+/* D1.111 · Icône de GrilleÉval (celle de la version Flutter) : en-tête, onglet, écran d’accueil. */
+#ge-canvas .ge-app-brand .ge-logo.ge-logo-image,#ge-canvas .ge-app-brand:hover .ge-logo.ge-logo-image{background:none;box-shadow:none;overflow:hidden}
+#ge-canvas .ge-logo-image img{display:block;width:100%;height:100%;object-fit:cover}

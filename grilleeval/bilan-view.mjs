@@ -1,7 +1,7 @@
-import {buildBilan, bilanCSV, weightOf} from './bilan.mjs?v=D1.110';
-import {format, levelColour, levelFor, validate} from './model.mjs?v=D1.110';
-import {validateGrading} from './analysis.mjs?v=D1.110';
-import {descriptorColumnWidth} from './descriptor-layout.mjs?v=D1.110';
+import {buildBilan, bilanCSV, weightOf} from './bilan.mjs?v=D1.111';
+import {format, levelColour, levelFor, validate} from './model.mjs?v=D1.111';
+import {validateGrading} from './analysis.mjs?v=D1.111';
+import {descriptorColumnWidth} from './descriptor-layout.mjs?v=D1.111';
 
 export function createBilanWorkspace({
   getDocument, getRevision, esc, icon, euroDate, highlightSearch, foldName, displayDescriptor,

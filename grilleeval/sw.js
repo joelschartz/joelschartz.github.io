@@ -8,7 +8,7 @@ const VERSION=new URL(self.location.href).searchParams.get('v')||'dev';
 const SCOPE=new URL(self.registration.scope).pathname.replace(/[^a-z0-9-]+/gi,'');
 // « @ » sépare dossier et version : grilleeval@… et grilleeval-dev@… ne se confondent pas.
 const PREFIX='grilleeval-'+SCOPE+'@',CACHE=PREFIX+VERSION,OLD=new RegExp('^grilleeval-'+SCOPE+'-D[0-9.]+$');
-const CORE=['./','index.html','app.js','styles.css','model.mjs','analysis.mjs','order.mjs','auto-results.mjs','bilan.mjs','bilan-view.mjs','catalogue.mjs','curriculum.mjs','descriptor-layout.mjs','pages-garde.mjs','overview-pdf.mjs','report-pdf.mjs','plan-links.mjs','vendor/jspdf.umd.min.js','vendor/ge-sans-Regular.ttf','vendor/ge-sans-Bold.ttf','assets/schullogo.png','assets/icon-192.png','manifest.json'];
+const CORE=['./','index.html','app.js','styles.css','model.mjs','analysis.mjs','order.mjs','auto-results.mjs','bilan.mjs','bilan-view.mjs','catalogue.mjs','curriculum.mjs','descriptor-layout.mjs','pages-garde.mjs','overview-pdf.mjs','report-pdf.mjs','plan-links.mjs','vendor/jspdf.umd.min.js','vendor/ge-sans-Regular.ttf','vendor/ge-sans-Bold.ttf','assets/schullogo.png','assets/icon-64.png','assets/icon-180.png','assets/icon-192.png','manifest.json'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE.map(u=>new Request(u,{cache:'reload'})))).then(()=>self.skipWaiting()));});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>(k.startsWith(PREFIX)||OLD.test(k)||/^grilleeval-D[0-9.]+$/.test(k))&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
