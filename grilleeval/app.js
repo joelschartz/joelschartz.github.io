@@ -1,7 +1,7 @@
-import {autoResultsState,paneTitleOffset,descriptorColumnWidth,stickyDescriptor,LIMIT,format,text,points,capacity,parseCode,counts,countText,makeCode,seed,mathDemo,emptyDocument,clone,validate,total,possible,filled,linked,removeTask,toCSV,pasteBlock,pinState,DEMO_CATALOGUE,DEFAULT_GRADING,LEVEL_SCALE_GRADING,LEVEL_COLOURS,LEVEL_SWATCHES,MAX_GRADING_LEVELS,levelColour,addGradingInterval,appendGradingLevel,moveGradingLevel,removeGradingInterval,validateGrading,validateCatalogue,levelFor,pupilResult,competencyResult,resultStats,catalogueSelection,thresholdAt,PLAN_CATALOGUE,PLAN_INFO,cycleRoot,subjectName,matchesCompetency,competencyMeta,encodeDocument,upgradeCatalogue,refreshDefaultDemo} from './model.mjs?v=D1.109';
-import {layoutPage as layoutGarde,toSVG as gardeSVG,buildPDF as buildGardePDF,fileName as gardeFileName,proposal as gardeProposal,needsUnicode,useUnicodeFont} from './pages-garde.mjs?v=D1.109';
-import {PLAN_ONLINE,PLAN_LINKS} from './plan-links.mjs?v=D1.109';
-import {sortedByName,rankedStudents,ranks} from './order.mjs?v=D1.109';
+import {autoResultsState,paneTitleOffset,descriptorColumnWidth,stickyDescriptor,LIMIT,format,text,points,capacity,parseCode,counts,countText,makeCode,seed,mathDemo,emptyDocument,clone,validate,total,possible,filled,linked,removeTask,toCSV,pasteBlock,pinState,DEMO_CATALOGUE,DEFAULT_GRADING,LEVEL_SCALE_GRADING,LEVEL_COLOURS,LEVEL_SWATCHES,MAX_GRADING_LEVELS,levelColour,addGradingInterval,appendGradingLevel,moveGradingLevel,removeGradingInterval,validateGrading,validateCatalogue,levelFor,pupilResult,competencyResult,resultStats,catalogueSelection,thresholdAt,PLAN_CATALOGUE,PLAN_INFO,cycleRoot,subjectName,matchesCompetency,competencyMeta,encodeDocument,upgradeCatalogue,refreshDefaultDemo} from './model.mjs?v=D1.110';
+import {layoutPage as layoutGarde,toSVG as gardeSVG,buildPDF as buildGardePDF,fileName as gardeFileName,proposal as gardeProposal,needsUnicode,useUnicodeFont} from './pages-garde.mjs?v=D1.110';
+import {PLAN_ONLINE,PLAN_LINKS} from './plan-links.mjs?v=D1.110';
+import {sortedByName,rankedStudents,ranks} from './order.mjs?v=D1.110';
 
 const root=document.getElementById('ge-canvas');
 // D1.97 · Pavé numérique tactile (voir plus bas).
@@ -12,7 +12,7 @@ const vp=$('[data-viewport]'),surface=$('.ge-surface'),world=$('[data-world]'),s
 const headPin=$('[data-pin-head]'),headInner=$('[data-pin-head-inner]'),labelsPin=$('[data-pin-labels]'),cornerPin=$('[data-pin-corner]');
 const dialog=$('[data-dialog]'),codeInput=$('[data-document-title]'),fileInput=$('[data-file]');
 // D1.53 · Version web : mêmes fichiers sur claude.ai (dans un cadre) et sur un hébergement propre (GitHub Pages).
-const APP_VERSION='D1.109',PLAN_PDF='https://www.script.lu/sites/default/files/2026-02/Plan%20d%27etudes%20-%20Enseignement%20fondamental%20%282026%29.pdf',JSPDF_CDN='https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
+const APP_VERSION='D1.110',PLAN_PDF='https://www.script.lu/sites/default/files/2026-02/Plan%20d%27etudes%20-%20Enseignement%20fondamental%20%282026%29.pdf',JSPDF_CDN='https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
 const TOP=(()=>{try{return window.top===window;}catch{return false;}})();
 // D1.59 · Version de développement sur GitHub (/grilleeval-dev/) : même adresse que la version des collègues, donc stockage séparé.
 const DEV=(()=>{try{return /\/grilleeval-dev\//.test(location.pathname);}catch{return false;}})(),STORE_NS=DEV?'dev:':'';
@@ -194,7 +194,7 @@ function syncRanking(){rankMemo=null;const k=rankInfo();root.classList.toggle('g
 function sortStudents(by){closeSortMenu();closeMenus();if(!commitDraft())return;rankBefore=null;const next=sortedByName(d.students,by);if(next.every((p,i)=>p.id===d.students[i].id)){notice(by==='last'?'Les élèves sont déjà triés par nom de famille.':'Les élèves sont déjà triés par prénom.');syncRanking();return;}mutation(()=>{d.students=next;},by==='last'?'Élèves triés par nom de famille (A–Z).':'Élèves triés par prénom (A–Z).');}
 // D1.108/D1.109 · Réordonner par appui long (½ s), puis glisser ; les autres s’écartent en douceur.
 // Exercices ; compétences personnalisées (entre elles, dans leur groupe) ; dans le bilan, compétences quand toutes sont personnalisées.
-// Un glissement immédiat continue de déplacer le plan. Aussi : « Position » dans la fenêtre de l’exercice.
+// Un glissement immédiat continue de déplacer le plan.
 const TASK_HOLD=450,TASK_SLOP=5;
 let taskHold=null,taskDrag=null,taskClickBlock=0;
 const taskSel=id=>CSS.escape(id);
@@ -715,7 +715,7 @@ function addTasks(){
  afterDialog=()=>{board.querySelector('[data-add="task"]')?.focus({preventScroll:true});};
 }
 function editStudent(id){const p=pupil(id);if(!p)return;modal({title:'Modifier l’élève',fields:[{name:'name',label:'Nom et prénom',value:p.name,required:true},{name:'absent',type:'checkbox',label:'Absent(e) à ce test',hint:'Sans résultat ni croix ; ne compte pas dans les statistiques de la classe.',value:!!p.absent}],onSubmit:v=>{const name=text(v.name,'Nom'),absent=!!v.absent;checkPupilNames([name],id);mutation(()=>{p.name=name;if(absent)p.absent=true;else delete p.absent;},absent!==!!p.absent?(absent?'Élève marqué absent.':'Élève de nouveau présent.'):'Nom modifié.');},remove:()=>mutation(()=>{d.students=d.students.filter(s=>s.id!==id);delete d.scores[id];},'Élève retiré. Annulation possible.',{shape:true})});}
-function editTask(id){const t=task(id);if(!t)return;modal({title:'Modifier l’exercice',fields:[{name:'title',label:'Intitulé complet',value:t.title,required:true},{name:'max',label:'Maximum de points',value:format(t.maxPoints),required:true,numeric:true},...(d.tasks.length>1?[{name:'position',label:'Position',value:d.tasks.indexOf(t),options:d.tasks.map((x,k)=>[k,`${k+1} · ${x===t?'ici':(k<d.tasks.indexOf(t)?'avant ':'après ')+x.title}`])}]:[])],onSubmit:v=>{const title=text(v.title,'Intitulé');checkTaskTitles([title],id);const max=points(v.max,Infinity,{empty:false,dispensed:false}),highest=Math.max(0,...d.students.map(p=>d.scores[p.id][id]).filter(n=>typeof n==='number'));if(!max||max<highest)throw new Error(`Le maximum doit être positif et couvrir les points saisis : au moins ${format(highest)}.`);const to=v.position==null?-1:Number(v.position),from=d.tasks.indexOf(t);mutation(()=>{t.title=title;t.maxPoints=max;if(to>=0&&to!==from){d.tasks.splice(from,1);d.tasks.splice(to,0,t);}},to>=0&&to!==from?`Exercice modifié et placé en position ${to+1}.`:'Exercice modifié.');},remove:()=>mutation(()=>removeTask(d,id),'Exercice et associations retirés. Annulation possible.',{shape:true})});}
+function editTask(id){const t=task(id);if(!t)return;modal({title:'Modifier l’exercice',fields:[{name:'title',label:'Intitulé complet',value:t.title,required:true},{name:'max',label:'Maximum de points',value:format(t.maxPoints),required:true,numeric:true}],onSubmit:v=>{const title=text(v.title,'Intitulé');checkTaskTitles([title],id);const max=points(v.max,Infinity,{empty:false,dispensed:false}),highest=Math.max(0,...d.students.map(p=>d.scores[p.id][id]).filter(n=>typeof n==='number'));if(!max||max<highest)throw new Error(`Le maximum doit être positif et couvrir les points saisis : au moins ${format(highest)}.`);mutation(()=>{t.title=title;t.maxPoints=max;},'Exercice modifié.');},remove:()=>mutation(()=>removeTask(d,id),'Exercice et associations retirés. Annulation possible.',{shape:true})});}
 function editCompetency(id){const c=competency(id);if(!c)return;
  const entry=d.catalogue.find(item=>item.id===c.catalogueId),meta=competencyMeta(d,c);
  const details=[meta.level,meta.pathway,competencyBasis(c)].filter(Boolean).join(' · ');
@@ -1490,7 +1490,7 @@ if(TOP&&window.isSecureContext&&!/^(localhost|127\.0\.0\.1)$/.test(location.host
  try{navigator.serviceWorker?.register('sw.js?v='+encodeURIComponent(APP_VERSION)).catch(()=>{});}catch{}
  // D1.71 · Charger tout de suite les modules utilisés plus tard (bilan, PDF) : une mise à jour publiée pendant
  // la séance ne peut plus mélanger une ancienne et une nouvelle partie de l’application.
- if('serviceWorker' in navigator)setTimeout(()=>{for(const load of [()=>import('./bilan-view.mjs?v=D1.109'),()=>import('./report-pdf.mjs?v='+encodeURIComponent(APP_VERSION)),()=>import('./overview-pdf.mjs?v='+encodeURIComponent(APP_VERSION))])load().catch(()=>{});},1500);
+ if('serviceWorker' in navigator)setTimeout(()=>{for(const load of [()=>import('./bilan-view.mjs?v=D1.110'),()=>import('./report-pdf.mjs?v='+encodeURIComponent(APP_VERSION)),()=>import('./overview-pdf.mjs?v='+encodeURIComponent(APP_VERSION))])load().catch(()=>{});},1500);
  // Stockage durable seulement pour l’application installée (aucune question de Firefox au premier passage).
  try{if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)navigator.storage?.persist?.().catch(()=>{});}catch{}
 }
@@ -1689,7 +1689,7 @@ function currentCamera() {
 
 function loadBilan() {
   if (!bilanLoading) {
-    bilanLoading = import('./bilan-view.mjs?v=D1.109').then(({createBilanWorkspace}) => {
+    bilanLoading = import('./bilan-view.mjs?v=D1.110').then(({createBilanWorkspace}) => {
       bilanPane = createBilanWorkspace({
         getDocument:()=>d, getRevision:()=>revision, esc, icon, euroDate, highlightSearch, foldName,
         displayDescriptor, gradingLevelInk, gradingMenu, verticalGradingAxis, updateGradingAxis, download, notice, chooseFiles:()=>bilanFiles.click(),
