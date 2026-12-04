@@ -467,6 +467,26 @@ export function setSent(snap, entry, value) {
   if (value) snap.sentMessageIds.push(entry.id);
   snap.sentMessageIds.sort();
 }
+// Envoi groupé par Power Automate : un seul texte JSON avec tous les messages pas encore envoyés.
+// Le flux attend « sendAt » (heure UTC) avant chaque message ; les confirmations partent tout de suite.
+export const BATCH_GAP = 3000;
+export function batchEntries(snap, channel, now = new Date()) {
+  if (channel === 'eb') return [];
+  return sendEntries(snap, channel, now).filter(e => !isSent(snap, e) && e.recipients.length && e.recipients.every(validEmail));
+}
+export function batchPayload(snap, channel, now = new Date()) {
+  const messages = batchEntries(snap, channel, now).map(e => {
+    const m = renderMessage(snap, {kind: e.kind, student: e.student, appointment: e.appointment, language: e.language});
+    const due = channel === 'reminder' ? reminderDueAt(e.appointment, snap.settings) : null;
+    const at = due && due > now ? due : now;
+    // une image intégrée (data:) est bloquée par la plupart des messageries : le logo reste pour « Copier »
+    return {to: e.recipients.join(';'), subject: m.subject, html: m.html.replace(/<br><img src="data:[^>]*>/g, ''), at: +at, student: e.student.name};
+  }).sort((a, b) => a.at - b.at);
+  // Exchange accepte environ 30 messages par minute : 3 secondes d’écart entre deux envois
+  let last = -Infinity;
+  for (const m of messages) { m.at = Math.max(m.at, last + BATCH_GAP); last = m.at; m.sendAt = new Date(m.at).toISOString().replace(/\.\d{3}Z$/, 'Z'); delete m.at; }
+  return {app: 'EntretienConnect', format: 1, channel, created: now.toISOString(), count: messages.length, messages};
+}
 // Outlook sur le web ou l’application de messagerie : le message s’ouvre prêt à envoyer.
 export function outlookUrl({to, subject, body}) {
   const q = new URLSearchParams({to: to.join(';'), subject, body});

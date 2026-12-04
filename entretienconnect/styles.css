@@ -243,3 +243,21 @@ body{background:#eceff2}
 @media(max-width:980px){.ec-document{display:none}.ec-nav{display:none}}
 @media(pointer:coarse){.ec-button{min-height:38px}.ec-cal-day{height:36px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* E1.1 · envoi groupé */
+.ec-batch{display:flex;align-items:center;gap:12px;margin:0 0 12px;padding:12px 14px;border:1px solid color-mix(in srgb,var(--blue) 30%,var(--line));border-radius:12px;background:var(--paper)}
+.ec-batch>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.ec-batch strong{font-size:14px}
+.ec-batch small{color:var(--muted);font-size:12.5px}
+.ec-batch-icon{width:34px;height:34px;border-radius:10px;background:var(--blue-soft);color:var(--blue);display:grid;place-items:center;flex-shrink:0}
+.ec-batch-icon svg{width:17px;height:17px}
+.ec-steps{margin:4px 0 14px;padding-left:22px;display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:1.5}
+.ec-steps li::marker{color:var(--muted);font-weight:600}
+.ec-steps .ec-button{margin-top:4px}
+.ec-steps li:nth-child(2) .ec-button{display:inline-flex;margin-left:4px;text-decoration:none}
+.ec-guide{margin-top:14px;border-top:1px solid var(--line);padding-top:10px;font-size:13px;line-height:1.55}
+.ec-guide summary{cursor:pointer;font-weight:600;color:var(--blue);padding:4px 0}
+.ec-guide ol{padding-left:20px;margin:8px 0 0;display:flex;flex-direction:column;gap:8px}
+.ec-guide a{color:var(--blue)}
+.ec-code{display:inline-flex;align-items:center;gap:6px;margin:2px 0;border:1px solid var(--line);background:var(--soft);border-radius:6px;padding:2px 7px;font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace!important;cursor:pointer;max-width:100%;text-align:left;word-break:break-all}
+.ec-code svg{width:12px;height:12px;flex-shrink:0;color:var(--muted)}
+.ec-code:hover{border-color:var(--blue)}

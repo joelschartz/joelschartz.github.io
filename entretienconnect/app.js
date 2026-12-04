@@ -1,7 +1,7 @@
 // EntretienConnect (web) · grande surface de travail : Élèves · Calendrier · Messages · Envoi.
-import * as M from './model.mjs?v=E1.0';
+import * as M from './model.mjs?v=E1.1';
 
-export const APP_VERSION = 'E1.0';
+export const APP_VERSION = 'E1.1';
 const root = document.getElementById('ec-app');
 const $ = (s, el = root) => el.querySelector(s);
 const $$ = (s, el = root) => [...el.querySelectorAll(s)];
@@ -76,7 +76,7 @@ function ask({title, body = '', actions = [{label: 'OK', value: true, kind: 'pri
     (form.querySelector('[autofocus]') || form.querySelector('.ec-dialog-actions .ec-primary'))?.focus();
   });
 }
-function closeMenus(except) { for (const d of $$('details[open]')) if (d !== except) d.open = false; }
+function closeMenus(except) { for (const d of $$('details[open]')) if (d !== except && !d.matches('.ec-guide')) d.open = false; }
 
 // ---------- Rendu ----------
 function render({skip = []} = {}) {
@@ -522,7 +522,9 @@ function renderSend() {
   }).join('');
   const actions = `<label class="ec-inline">Messagerie <select data-mail-client><option value="outlook"${S.settings.mailClient !== 'mailto' ? ' selected' : ''}>Outlook sur le web</option><option value="mailto"${S.settings.mailClient === 'mailto' ? ' selected' : ''}>Application de messagerie</option></select></label>`;
   const [done, total] = counts[ch];
-  panes.send.innerHTML = paneHead('send', 'Envoi', null, total ? `${done} sur ${total} envoyé${done > 1 ? 's' : ''}` : 'Les messages prêts à partir.', actions) + tabs + notes.join('')
+  const pending = ch === 'eb' ? 0 : M.batchEntries(S, ch, now).length;
+  const batch = ch === 'eb' || !entries.length ? '' : `<div class="ec-batch"><span class="ec-batch-icon">${icon('send')}</span><div><strong>Tout envoyer d’un coup</strong><small>${pending ? `${pending} message${pending > 1 ? 's' : ''} pas encore envoyé${pending > 1 ? 's' : ''} · avec Power Automate${ch === 'reminder' ? ', chacun au moment prévu' : ''}` : 'Tous les messages sont envoyés.'}</small></div><button type="button" class="ec-button ec-primary" data-batch${pending ? '' : ' disabled'}>Envoyer ${pending || ''}</button></div>`;
+  panes.send.innerHTML = paneHead('send', 'Envoi', null, total ? `${done} sur ${total} envoyé${done > 1 ? 's' : ''}` : 'Les messages prêts à partir.', actions) + tabs + batch + notes.join('')
     + (entries.length ? `<div class="ec-send-list">${rows}</div>` : `<div class="ec-empty ec-empty-small"><p>${S.appointments.length ? (ch === 'eb' ? 'Aucun rendez-vous à venir.' : 'Aucun rendez-vous à venir avec une adresse e-mail.') : 'Placez d’abord les rendez-vous dans le calendrier.'}</p></div>`);
 }
 function entryById(id) { for (const [c] of CHANNELS) { const e = M.sendEntries(S, c, new Date()).find(x => x.id === id); if (e) return e; } return null; }
@@ -545,6 +547,52 @@ function openMail(e) {
     notice(`${e.student.name} : marqué comme envoyé.`, {label: 'Annuler', run: () => mutation(s => { const fresh = entryById(e.id); if (fresh) M.setSent(s, fresh, false); })});
   }
 }
+// ---------- Envoi groupé (Power Automate) ----------
+const FLOW_EXPR = {
+  loop: "json(triggerBody()?['text'])?['messages']",
+  wait: "item()?['sendAt']",
+  to: "item()?['to']",
+  subject: "item()?['subject']",
+  body: "item()?['html']"
+};
+function flowGuide() {
+  const code = k => `<button type="button" class="ec-code" data-copy-text="${esc(FLOW_EXPR[k])}" title="Copier">${esc(FLOW_EXPR[k])}${icon('copy')}</button>`;
+  return `<details class="ec-guide"><summary>Première fois : créer le flux (5 minutes, une seule fois)</summary><ol>
+<li>Ouvrez <a href="https://make.powerautomate.com" target="_blank" rel="noopener">make.powerautomate.com</a> avec votre compte education.lu.</li>
+<li><strong>Créer</strong> → <strong>Flux de cloud instantané</strong>. Nom : <em>EntretienConnect</em>. Déclencheur : <strong>Déclencher manuellement un flux</strong>.</li>
+<li>Dans ce déclencheur : <strong>Ajouter une entrée</strong> → <strong>Texte</strong>, nommée <em>Messages</em>.</li>
+<li>Ajoutez l’action <strong>Appliquer à chacun</strong>. Dans son champ, insérez l’expression (bouton <em>fx</em>) : ${code('loop')}<br>Dans ses <strong>Paramètres</strong> : activez le <strong>contrôle d’accès concurrentiel</strong> avec un degré de <strong>1</strong>.</li>
+<li>Dans la boucle, ajoutez <strong>Différer jusqu’à</strong> (« Delay until »), horodatage : ${code('wait')}</li>
+<li>Puis <strong>Envoyer un e-mail (V2)</strong> (Office 365 Outlook) :<br>À : ${code('to')}<br>Objet : ${code('subject')}<br>Corps : ${code('body')}</li>
+<li><strong>Enregistrer</strong>. Premier essai conseillé avec un élève fictif et votre propre adresse.</li></ol></details>`;
+}
+async function batchSend(channel) {
+  const now = new Date();
+  const payload = M.batchPayload(S, channel, now);
+  if (!payload.count) return;
+  const ids = M.batchEntries(S, channel, now).map(e => e.id);
+  const text = JSON.stringify(payload);
+  const n = payload.count, plural = n > 1 ? 's' : '';
+  const reminder = channel === 'reminder';
+  const body = `<ol class="ec-steps">
+<li><button type="button" class="ec-button ec-primary" data-batch-copy>${icon('copy')}${n > 1 ? `Copier les ${n} messages` : 'Copier le message'}</button></li>
+<li>Dans Power Automate, ouvrez le flux <em>EntretienConnect</em>, cliquez sur <strong>Exécuter</strong>, collez dans le champ <em>Messages</em> et lancez. <a class="ec-button ec-quiet" href="https://make.powerautomate.com/manage/flows" target="_blank" rel="noopener">${icon('send')}Ouvrir Power Automate</a></li>
+<li>Revenez ici et marquez les messages comme envoyés.</li></ol>
+${reminder ? '<p class="ec-note">Chaque rappel part au moment prévu : le flux attend jusque-là. Si un rendez-vous change entre-temps, annulez l’exécution dans Power Automate (Historique des exécutions → Annuler) et relancez.</p>' : ''}
+<p class="ec-muted">Les messages gardent la mise en forme et la signature ; le logo n’est pas joint.</p>${flowGuide()}`;
+  const res = await ask({wide: true, title: `Envoyer ${n} ${reminder ? 'rappel' : 'confirmation'}${plural} avec Power Automate`, body,
+    actions: [{label: 'Fermer', value: false}, {label: `Marquer comme envoyé${plural}`, value: true, kind: 'primary'}],
+    onOpen: f => {
+      f.querySelector('[data-batch-copy]').addEventListener('click', async ev => {
+        const btn = ev.currentTarget;
+        try { await navigator.clipboard.writeText(text); btn.innerHTML = `${icon('check')}Copié`; notice(`${n} message${plural} copié${plural} : collez dans Power Automate.`); }
+        catch { const t = document.createElement('textarea'); t.className = 'ec-textarea'; t.rows = 4; t.readOnly = true; t.value = text; btn.replaceWith(t); t.focus(); t.select(); }
+      });
+      for (const c of f.querySelectorAll('[data-copy-text]')) c.addEventListener('click', async () => { try { await navigator.clipboard.writeText(c.dataset.copyText); notice('Expression copiée.'); } catch {} });
+    }});
+  if (!res) return;
+  mutation(s => { for (const id of ids) { const e = entryById(id); if (e) M.setSent(s, e, true); } }, `${n} message${plural} marqué${plural} comme envoyé${plural}.`);
+}
 async function editOverride(e) {
   const m = M.renderMessage(S, {kind: e.kind, student: e.student, appointment: e.appointment, language: e.language});
   const cur = S.messageOverrides[m.key];
@@ -558,6 +606,7 @@ async function editOverride(e) {
 panes.send.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.channel) { ui.channel = b.dataset.channel; saveUi(); renderSend(); return; }
+  if (b.hasAttribute('data-batch')) { batchSend(ui.channel); return; }
   const row = b.closest('[data-entry]') || b.closest('[data-preview-of]');
   const id = row?.dataset.entry || row?.dataset.previewOf; if (!id) return;
   const entry = entryById(id); if (!entry) return;
