@@ -1,0 +1,801 @@
+// EntretienConnect (web) · grande surface de travail : Élèves · Calendrier · Messages · Envoi.
+import * as M from './model.mjs?v=E1.0';
+
+export const APP_VERSION = 'E1.0';
+const root = document.getElementById('ec-app');
+const $ = (s, el = root) => el.querySelector(s);
+const $$ = (s, el = root) => [...el.querySelectorAll(s)];
+const vp = $('[data-viewport]'), world = $('[data-world]'), stage = $('[data-stage]');
+const panes = {students: $('[data-pane="students"]'), calendar: $('[data-pane="calendar"]'), messages: $('[data-pane="messages"]'), send: $('[data-pane="send"]')};
+const dialog = $('[data-dialog]');
+const esc = M.escapeHtml;
+const TOUCH = Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches);
+const STORE_KEY = 'entretienconnect-web-session', UI_KEY = 'entretienconnect-web-ui';
+const PPM = 2.2; // pixels par minute dans le calendrier
+
+// ---------- État ----------
+let S = loadSession() || M.emptySnapshot();
+let undoStack = [], redoStack = [];
+const ui = Object.assign({kind: 'confirmation', lang: 'fr', channel: 'email', month: null}, readJson(UI_KEY) || {});
+const expanded = new Set();
+let fileHandle = null, savedSig = null, storageOk = true;
+let view = {zoom: 1};
+
+function readJson(key) { try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch { return null; } }
+function loadSession() { const j = readJson(STORE_KEY); return j ? M.readSnapshot(j) : null; }
+const sig = () => JSON.stringify(M.writeSnapshot(S));
+let persistTimer = 0;
+function persist() {
+  clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    try { localStorage.setItem(STORE_KEY, sig()); storageOk = true; }
+    catch { storageOk = false; notice('Ce navigateur ne peut plus garder la session : enregistrez un fichier (⌘S).'); }
+    syncSave();
+  }, 250);
+}
+function saveUi() { try { localStorage.setItem(UI_KEY, JSON.stringify({kind: ui.kind, lang: ui.lang, channel: ui.channel, month: ui.month})); } catch {} }
+const hasData = () => S.students.length > 0 || S.selectedDates.length > 0 || S.appointments.length > 0;
+
+// Toute modification passe ici : historique, sauvegarde, rendu.
+function mutation(fn, message, {skip = []} = {}) {
+  const before = JSON.stringify(S);
+  fn(S);
+  if (JSON.stringify(S) === before) return false;
+  undoStack.push(before); if (undoStack.length > 80) undoStack.shift();
+  redoStack = [];
+  persist(); render({skip});
+  if (message) notice(message);
+  return true;
+}
+function undo() { if (!undoStack.length) return; redoStack.push(JSON.stringify(S)); S = JSON.parse(undoStack.pop()); persist(); render(); notice('Modification annulée.'); }
+function redo() { if (!redoStack.length) return; undoStack.push(JSON.stringify(S)); S = JSON.parse(redoStack.pop()); persist(); render(); notice('Modification rétablie.'); }
+
+// ---------- Messages courts ----------
+let noticeTimer = 0;
+function notice(text, action) {
+  const box = $('[data-message]');
+  box.innerHTML = esc(text) + (action ? ` <button type="button" class="ec-notice-action">${esc(action.label)}</button>` : '');
+  if (action) box.querySelector('button').onclick = () => { box.parentElement.classList.remove('ec-show'); action.run(); };
+  box.parentElement.classList.add('ec-show');
+  clearTimeout(noticeTimer); noticeTimer = setTimeout(() => box.parentElement.classList.remove('ec-show'), action ? 7000 : 3600);
+}
+
+// ---------- Fenêtres de dialogue ----------
+function ask({title, body = '', actions = [{label: 'OK', value: true, kind: 'primary'}], onOpen, wide = false}) {
+  return new Promise(resolve => {
+    dialog.classList.toggle('ec-dialog-wide', wide);
+    dialog.innerHTML = `<form method="dialog" class="ec-dialog-form"><h2 id="ec-dialog-title">${esc(title)}</h2><div class="ec-dialog-body">${body}</div><div class="ec-dialog-actions">${actions.map((a, i) => `<button type="submit" class="ec-button ${a.kind === 'primary' ? 'ec-primary' : a.kind === 'danger' ? 'ec-danger' : ''}" value="${i}">${esc(a.label)}</button>`).join('')}</div></form>`;
+    const form = dialog.querySelector('form');
+    let done = false;
+    const finish = value => { if (done) return; done = true; if (dialog.open) dialog.close(); resolve(value); };
+    form.addEventListener('submit', e => { e.preventDefault(); const i = +(e.submitter?.value ?? actions.findIndex(a => a.kind === 'primary')); const a = actions[i]; finish(typeof a?.value === 'function' ? a.value(form) : a?.value); });
+    dialog.addEventListener('cancel', () => finish(undefined), {once: true});
+    dialog.addEventListener('close', () => finish(undefined), {once: true});
+    dialog.showModal();
+    onOpen?.(form);
+    (form.querySelector('[autofocus]') || form.querySelector('.ec-dialog-actions .ec-primary'))?.focus();
+  });
+}
+function closeMenus(except) { for (const d of $$('details[open]')) if (d !== except) d.open = false; }
+
+// ---------- Rendu ----------
+function render({skip = []} = {}) {
+  const active = document.activeElement, key = active?.dataset?.focus, selStart = active?.selectionStart, selEnd = active?.selectionEnd;
+  if (!skip.includes('students')) renderStudents();
+  if (!skip.includes('calendar')) renderCalendar();
+  if (!skip.includes('messages')) renderMessages();
+  if (!skip.includes('send')) renderSend();
+  renderHeader();
+  if (key) { const el = root.querySelector(`[data-focus="${CSS.escape(key)}"]`); if (el && el !== active) { el.focus({preventScroll: true}); try { if (selStart != null) el.setSelectionRange(selStart, selEnd); } catch {} } }
+  requestAnimationFrame(applyZoom);
+}
+function renderHeader() {
+  const placed = S.appointments.filter(a => S.students.some(s => s.id === a.studentId)).length;
+  $('[data-document-meta]').textContent = `${['', '1er', '2e', '3e'][+S.settings.trimester] || '1er'} trimestre · ${S.students.length} élève${S.students.length === 1 ? '' : 's'} · ${placed} rendez-vous`;
+  $('[data-action="undo"]').disabled = !undoStack.length;
+  $('[data-action="redo"]').disabled = !redoStack.length;
+  syncSave();
+}
+function syncSave() {
+  const btn = $('[data-save]');
+  if (!hasData()) { btn.hidden = true; return; }
+  btn.hidden = false;
+  const clean = savedSig === sig();
+  btn.classList.toggle('ec-unsaved', !clean);
+  btn.innerHTML = `<span class="ec-dot" aria-hidden="true"></span>${clean ? 'Enregistré' : 'Non enregistré'}`;
+  btn.title = clean ? 'Le fichier contient toutes les modifications.' : (storageOk ? 'La session est gardée dans ce navigateur. Cliquer pour l’enregistrer aussi dans un fichier (⌘S).' : 'Ce navigateur ne garde pas la session : cliquer pour enregistrer un fichier (⌘S).');
+}
+const langSelect = (field, value, focus) => `<select data-field="${field}" data-focus="${focus}" aria-label="Langue">${M.LANGUAGES.map(l => `<option value="${l}"${l === value ? ' selected' : ''}>${M.LANGUAGE_SHORT[l]}</option>`).join('')}</select>`;
+const paneHead = (name, title, count, sub, actions = '') => `<header class="ec-pane-head"><div><h2 id="ec-h-${name}"><button type="button" data-go="${name}" title="Aller à ce volet">${esc(title)}</button>${count != null ? ` <small>${count}</small>` : ''}</h2>${sub ? `<p>${sub}</p>` : ''}</div><div class="ec-pane-actions">${actions}</div></header>`;
+const icon = name => ({
+  plus: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>',
+  import: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5v9M6.5 9 10 12.5 13.5 9M4 13.5v3h12v-3"/></svg>',
+  sort: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13M3.5 10h9M3.5 14.5h5"/></svg>',
+  close: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.5 5.5 9 9M14.5 5.5l-9 9"/></svg>',
+  magic: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 16 8.5-8.5M11 4.5v2M15.5 8.5h-2M14.5 5.5l-1.3 1.3M8 3.5l.5 1.5M16.5 12l-1.5-.5"/></svg>',
+  copy: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="9.5" height="9.5" rx="2"/><path d="M13 7V5a1.5 1.5 0 0 0-1.5-1.5h-6A1.5 1.5 0 0 0 4 5v6a1.5 1.5 0 0 0 1.5 1.5H7"/></svg>',
+  send: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10 16.5 4l-4.5 12.5-2.5-5z"/><path d="m9.5 11.5 7-7.5"/></svg>',
+  check: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4.5 10.5 3.5 3.5 7.5-8"/></svg>',
+  eye: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.5 10s2.8-5.5 7.5-5.5 7.5 5.5 7.5 5.5-2.8 5.5-7.5 5.5S2.5 10 2.5 10z"/><circle cx="10" cy="10" r="2.3"/></svg>',
+  pencil: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m12.5 4.5 3 3-8 8H4.5v-3z"/></svg>',
+  clock: '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="M10 6.5V10l2.5 1.5"/></svg>',
+})[name] || '';
+
+// ---------- 1 · Élèves ----------
+function renderStudents() {
+  const n = S.students.length;
+  const actions = `<button type="button" class="ec-button" data-action="add-student">${icon('plus')}Élève</button><button type="button" class="ec-button" data-action="csv">${icon('import')}Importer CSV</button>${n > 1 ? `<details class="ec-menu ec-sort"><summary class="ec-button ec-icon" title="Trier de A à Z" aria-label="Trier les élèves">${icon('sort')}</summary><div class="ec-menu-panel"><button type="button" data-sort="first">Prénom (A–Z)</button><button type="button" data-sort="last">Nom de famille (A–Z)</button></div></details>` : ''}`;
+  if (!n) {
+    panes.students.innerHTML = paneHead('students', 'Élèves', null, 'Les enfants et les adresses de leurs parents.', '') + `<div class="ec-empty"><h3>Commencez par la liste des élèves</h3><p>Un nom par élève, avec une ou deux adresses e-mail des parents et la langue de chaque contact.</p><div class="ec-empty-actions"><button type="button" class="ec-button ec-primary ec-large" data-action="csv">${icon('import')}Importer un fichier CSV</button><button type="button" class="ec-button ec-large" data-action="paste-names">Coller une liste de noms</button><button type="button" class="ec-button ec-large" data-action="add-student">${icon('plus')}Ajouter un élève</button></div><p class="ec-hint">Format CSV : <code>nom ; e-mail ; langue ; e-mail 2 ; langue 2</code> — la première ligne peut contenir les titres. Les langues : FR, DE, EN, LU.</p></div>`;
+    return;
+  }
+  const rows = S.students.map((s, i) => {
+    const a = M.appointmentFor(S, s.id);
+    const bad1 = s.email1 && !M.validEmail(s.email1), bad2 = s.email2 && !M.validEmail(s.email2);
+    return `<tr data-student="${esc(s.id)}"><td class="ec-num">${i + 1}</td><td><input class="ec-name" data-field="name" data-focus="name:${esc(s.id)}" value="${esc(s.name)}" placeholder="Nom de l’élève" aria-label="Nom de l’élève" autocomplete="off" spellcheck="false"></td><td><input type="email" class="${bad1 ? 'ec-invalid' : ''}" data-field="email1" data-focus="email1:${esc(s.id)}" value="${esc(s.email1)}" placeholder="contact1@…" aria-label="E-mail du contact 1" autocomplete="off" autocapitalize="off" spellcheck="false"></td><td>${langSelect('lang1', s.lang1, 'lang1:' + s.id)}</td><td><input type="email" class="${bad2 ? 'ec-invalid' : ''}" data-field="email2" data-focus="email2:${esc(s.id)}" value="${esc(s.email2)}" placeholder="contact2@…" aria-label="E-mail du contact 2" autocomplete="off" autocapitalize="off" spellcheck="false"></td><td>${langSelect('lang2', s.lang2, 'lang2:' + s.id)}</td><td>${a ? `<button type="button" class="ec-appt-chip" data-goto-appt="${esc(a.id)}" title="Voir dans le calendrier">${esc(M.formatDateShort(a.date))} · ${M.formatTime(a.startMinutes)}</button>` : '<span class="ec-tag">à placer</span>'}</td><td><button type="button" class="ec-icon-quiet" data-remove-student="${esc(s.id)}" aria-label="Supprimer ${esc(s.name || 'cet élève')}" title="Supprimer">${icon('close')}</button></td></tr>`;
+  }).join('');
+  const missing = S.students.filter(s => !s.email1.trim() && !s.email2.trim()).length;
+  panes.students.innerHTML = paneHead('students', 'Élèves', n, missing ? `${missing} élève${missing > 1 ? 's' : ''} sans adresse e-mail` : 'Les enfants et les adresses de leurs parents.', actions)
+    + `<table class="ec-table ec-students"><thead><tr><th class="ec-num">#</th><th>Élève</th><th>Contact 1</th><th>Langue</th><th>Contact 2</th><th>Langue</th><th>Rendez-vous</th><th></th></tr></thead><tbody>${rows}</tbody></table><div class="ec-pane-foot"><button type="button" class="ec-button ec-quiet" data-action="add-student">${icon('plus')}Ajouter un élève</button><label class="ec-inline">Langue des nouveaux contacts ${langSelect('defaultLanguage', S.settings.defaultLanguage, 'defaultLanguage')}</label></div>`;
+}
+panes.students.addEventListener('change', e => {
+  const f = e.target.dataset.field; if (!f) return;
+  if (f === 'defaultLanguage') { mutation(s => { s.settings.defaultLanguage = M.normalizeLanguage(e.target.value); }); return; }
+  const id = e.target.closest('[data-student]')?.dataset.student; if (!id) return;
+  const value = f.startsWith('lang') ? M.normalizeLanguage(e.target.value) : e.target.value.trim();
+  mutation(s => { const st = s.students.find(x => x.id === id); if (st) st[f] = value; });
+});
+panes.students.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || !e.target.matches('input[data-field]')) return;
+  e.preventDefault();
+  const tr = e.target.closest('tr'), f = e.target.dataset.field;
+  e.target.dispatchEvent(new Event('change', {bubbles: true}));
+  const next = (tr?.nextElementSibling || null)?.querySelector(`[data-field="${f}"]`);
+  if (next) next.focus(); else if (f === 'name') addStudent();
+});
+function addStudent(name = '') {
+  let id;
+  mutation(s => { const st = {id: M.newId('student'), name, email1: '', email2: '', lang1: s.settings.defaultLanguage, lang2: s.settings.defaultLanguage}; id = st.id; s.students.push(st); });
+  requestAnimationFrame(() => root.querySelector(`[data-focus="name:${CSS.escape(id)}"]`)?.focus());
+}
+async function removeStudent(id) {
+  const st = S.students.find(s => s.id === id); if (!st) return;
+  const a = M.appointmentFor(S, id);
+  if (a || st.name.trim()) {
+    const ok = await ask({title: `Supprimer ${st.name || 'cet élève'} ?`, body: `<p>${a ? 'Son rendez-vous et ses états d’envoi seront aussi supprimés. ' : ''}Vous pouvez annuler avec ⌘Z.</p>`, actions: [{label: 'Annuler', value: false}, {label: 'Supprimer', value: true, kind: 'danger'}]});
+    if (!ok) return;
+  }
+  mutation(s => M.removeStudent(s, id), `${st.name || 'Élève'} supprimé.`);
+}
+
+// ---------- Import ----------
+async function importStudents(incoming, source) {
+  if (!incoming.length) { notice(`Aucun élève trouvé dans ${source}.`); return; }
+  let replace = false;
+  if (S.students.length) {
+    const known = incoming.filter(i => S.students.some(s => M.namesMatch(s.name, i.name))).length;
+    const choice = await ask({title: `${incoming.length} élève${incoming.length > 1 ? 's' : ''} à importer`, body: `<p>La liste contient déjà ${S.students.length} élève${S.students.length > 1 ? 's' : ''}${known ? ` ; ${known} nom${known > 1 ? 's' : ''} y figure${known > 1 ? 'nt' : ''} déjà (leurs adresses seront mises à jour)` : ''}.</p><p class="ec-muted">« Remplacer la liste » supprime aussi les rendez-vous et les états d’envoi.</p>`, actions: [{label: 'Annuler', value: 'cancel'}, {label: 'Remplacer la liste', value: 'replace', kind: 'danger'}, {label: 'Ajouter', value: 'add', kind: 'primary'}]});
+    if (!choice || choice === 'cancel') return;
+    replace = choice === 'replace';
+  }
+  let result;
+  mutation(s => {
+    if (replace) { s.students = []; s.appointments = []; s.messageOverrides = {}; s.sentMessageIds = []; }
+    result = M.mergeStudents(s.students, incoming, s.settings.defaultLanguage);
+    s.students = result.students;
+  });
+  notice(`${result.added} élève${result.added === 1 ? '' : 's'} ajouté${result.added === 1 ? '' : 's'}${result.updated ? ` · ${result.updated} mis à jour` : ''}.`);
+  goTo('students');
+}
+$('[data-csv-file]').addEventListener('change', async e => {
+  const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
+  let text = '';
+  try { const buf = await file.arrayBuffer(); text = new TextDecoder('utf-8', {fatal: true}).decode(buf); }
+  catch { try { text = new TextDecoder('windows-1252').decode(await file.arrayBuffer()); } catch { notice('Le fichier ne peut pas être lu.'); return; } }
+  importStudents(M.parseCsv(text), 'ce fichier');
+});
+async function pasteNames() {
+  const text = await ask({title: 'Coller une liste de noms', body: '<p>Un élève par ligne. Vous pouvez aussi coller depuis Excel : nom, e-mail, langue, e-mail 2, langue 2.</p><textarea name="names" rows="10" class="ec-textarea" autofocus placeholder="Emma Rossi&#10;Ben Müller&#10;…"></textarea>', actions: [{label: 'Annuler', value: null}, {label: 'Ajouter', value: f => f.elements.names.value, kind: 'primary'}]});
+  if (!text || !text.trim()) return;
+  const rows = /[;\t,].*@/.test(text) ? M.parseCsv(text) : text.split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(name => ({name, email1: '', email2: '', lang1: '', lang2: ''}));
+  importStudents(rows, 'le texte collé');
+}
+
+// ---------- 2 · Calendrier ----------
+const timeOptions = (from, to, step, value) => { let o = ''; for (let m = from; m <= to; m += step) o += `<option value="${m}"${m === value ? ' selected' : ''}>${M.formatTime(m)}</option>`; return o; };
+const numOptions = (values, value, unit) => values.map(v => `<option value="${v}"${v === value ? ' selected' : ''}>${v} ${unit}</option>`).join('');
+function monthGrid() {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const first = ui.month ? M.parseDate(ui.month + '-01') : (S.selectedDates[0] ? M.parseDate(S.selectedDates[0].slice(0, 7) + '-01') : new Date(today.getFullYear(), today.getMonth(), 1));
+  const y = first.getFullYear(), m = first.getMonth(), offset = (first.getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate();
+  let cells = '';
+  for (let i = 0; i < offset; i++) cells += '<span></span>';
+  for (let d = 1; d <= days; d++) {
+    const date = new Date(y, m, d), iso = M.isoDate(date), wd = date.getDay(), weekend = wd === 0 || wd === 6, past = date < today;
+    const on = S.selectedDates.includes(iso), count = S.appointments.filter(a => a.date === iso).length;
+    const disabled = (weekend && !S.settings.allowWeekends && !on) || (past && !on);
+    cells += `<button type="button" class="ec-cal-day${on ? ' ec-on' : ''}${weekend ? ' ec-weekend' : ''}" data-toggle-date="${iso}"${disabled ? ' disabled' : ''} aria-pressed="${on}" title="${esc(M.formatDayTitle(iso))}${count ? ` · ${count} rendez-vous` : ''}">${d}${count ? '<i></i>' : ''}</button>`;
+  }
+  return `<div class="ec-month"><div class="ec-month-head"><button type="button" class="ec-icon-quiet" data-month="-1" aria-label="Mois précédent">‹</button><strong>${M.MONTHS_FR[m]} ${y}</strong><button type="button" class="ec-icon-quiet" data-month="1" aria-label="Mois suivant">›</button></div><div class="ec-month-grid"><b>Lu</b><b>Ma</b><b>Me</b><b>Je</b><b>Ve</b><b>Sa</b><b>Di</b>${cells}</div><p class="ec-muted">${S.selectedDates.length ? `${S.selectedDates.length} jour${S.selectedDates.length > 1 ? 's' : ''} choisi${S.selectedDates.length > 1 ? 's' : ''}` : 'Touchez les jours d’entretien.'}</p></div>`;
+}
+function apptBlock(a) {
+  const st = S.students.find(s => s.id === a.studentId), top = (a.startMinutes - S.settings.startMinutes) * PPM, h = a.durationMinutes * PPM;
+  const sentAll = ['email', 'reminder'].map(ch => { const list = M.sendEntries(S, ch, new Date(0)).filter(e => e.appointment.id === a.id); return list.length && list.every(e => M.isSent(S, e)); });
+  return `<div class="ec-appt${h < 38 ? ' ec-short' : ''}" data-appt="${esc(a.id)}" style="top:${top}px;height:${h}px" tabindex="0" role="button" aria-label="${esc(st?.name || '?')}, ${M.formatTime(a.startMinutes)}, ${a.durationMinutes} minutes"><span class="ec-appt-time">${M.formatTime(a.startMinutes)} <em>${a.durationMinutes}′</em>${sentAll[0] ? '<i class="ec-sent" title="Confirmation envoyée">✓</i>' : ''}${sentAll[1] ? '<i class="ec-sent" title="Rappel envoyé">✓</i>' : ''}</span><strong>${esc(st?.name || 'Élève supprimé')}</strong><span class="ec-resize" data-resize="${esc(a.id)}" title="Tirer pour changer la durée" aria-hidden="true"></span></div>`;
+}
+function renderCalendar() {
+  const s = S.settings, dates = [...S.selectedDates].sort();
+  const waiting = S.students.filter(st => !M.appointmentFor(S, st.id));
+  const planned = S.appointments.length;
+  const hours = (s.endMinutes - s.startMinutes) * PPM;
+  const axis = []; for (let m = Math.ceil(s.startMinutes / 15) * 15; m <= s.endMinutes; m += 15) axis.push(`<span class="${m % 60 ? 'ec-q' : 'ec-h'}" style="top:${(m - s.startMinutes) * PPM}px">${m % 60 ? '' : M.formatTime(m)}${m % 60 === 30 ? M.formatTime(m) : ''}</span>`);
+  const days = dates.map(d => {
+    const list = S.appointments.filter(a => a.date === d).sort((x, y) => x.startMinutes - y.startMinutes);
+    const end = list.length ? Math.max(...list.map(a => a.startMinutes + a.durationMinutes)) : null;
+    return `<div class="ec-day" data-day="${d}"><header><div><strong>${esc(M.formatDayTitle(d))}</strong><small>${list.length} rendez-vous${end != null ? ` · fin ${M.formatTime(end)}` : ''}</small></div><button type="button" class="ec-icon-quiet" data-remove-date="${d}" aria-label="Retirer ce jour" title="Retirer ce jour">${icon('close')}</button></header><div class="ec-day-grid" data-day-grid="${d}" style="height:${hours}px;--q:${15 * PPM}px;--h:${60 * PPM}px">${list.map(apptBlock).join('')}</div></div>`;
+  }).join('');
+  const tray = S.students.length ? (waiting.length ? `<div class="ec-chips">${waiting.map(st => `<button type="button" class="ec-chip" data-chip="${esc(st.id)}" title="Glisser dans une journée">${esc(st.name || 'Sans nom')}</button>`).join('')}</div><p class="ec-muted">${TOUCH ? 'Maintenez un nom, puis glissez-le dans une journée.' : 'Glissez un nom dans une journée.'}</p>` : '<p class="ec-done">✓ Chaque élève a un rendez-vous.</p>') : '<p class="ec-muted">Ajoutez d’abord des élèves.</p>';
+  const actions = `<button type="button" class="ec-button" data-action="auto-place"${waiting.length && dates.length ? '' : ' disabled'} title="Placer les élèves restants dans les premiers créneaux libres, pause comprise">${icon('magic')}Placer automatiquement</button>`;
+  panes.calendar.innerHTML = paneHead('calendar', 'Calendrier', null, `${planned} rendez-vous${S.students.length ? ` · ${waiting.length} élève${waiting.length === 1 ? '' : 's'} à placer` : ''}`, actions)
+    + `<div class="ec-cal-settings"><label>Début <select data-setting="startMinutes">${timeOptions(7 * 60, 20 * 60, 15, s.startMinutes)}</select></label><label>Fin <select data-setting="endMinutes">${timeOptions(8 * 60, 22 * 60, 15, s.endMinutes)}</select></label><label>Durée <select data-setting="defaultDuration">${numOptions([10, 15, 20, 25, 30, 40, 45, 60], s.defaultDuration, 'min')}</select></label><label>Pause <select data-setting="gapMinutes">${numOptions([0, 5, 10, 15], s.gapMinutes, 'min')}</select></label><label class="ec-check-label"><input type="checkbox" data-setting="allowWeekends"${s.allowWeekends ? ' checked' : ''}> Samedi et dimanche</label></div>`
+    + `<div class="ec-cal-body"><aside class="ec-cal-side">${monthGrid()}<div class="ec-tray" data-tray><h3>À placer ${waiting.length ? `<small>${waiting.length}</small>` : ''}</h3>${tray}</div></aside>${dates.length ? `<div class="ec-days"><div class="ec-axis" style="height:${hours}px">${axis.join('')}</div>${days}</div>` : '<div class="ec-days-empty"><p>Choisissez les jours d’entretien dans le petit calendrier.</p></div>'}</div>`;
+}
+panes.calendar.addEventListener('change', e => {
+  const k = e.target.dataset.setting; if (!k) return;
+  if (k === 'allowWeekends') { mutation(s => { s.settings.allowWeekends = e.target.checked; }); return; }
+  const v = +e.target.value;
+  if (k === 'startMinutes' || k === 'endMinutes') {
+    const start = k === 'startMinutes' ? v : S.settings.startMinutes, end = k === 'endMinutes' ? v : S.settings.endMinutes;
+    if (end - start < 30) { notice('La plage doit durer au moins 30 minutes.'); renderCalendar(); return; }
+    const outside = S.appointments.filter(a => a.startMinutes < start || a.startMinutes + a.durationMinutes > end);
+    if (outside.length) { notice(`${outside.length} rendez-vous sortirai${outside.length > 1 ? 'ent' : 't'} de la plage : déplacez-le${outside.length > 1 ? 's' : ''} d’abord.`); renderCalendar(); return; }
+  }
+  mutation(s => { s.settings[k] = v; });
+});
+function toggleDate(iso) {
+  if (S.selectedDates.includes(iso)) {
+    const n = S.appointments.filter(a => a.date === iso).length;
+    const go = () => mutation(s => M.removeDate(s, iso), `${M.formatDayTitle(iso)} retiré${n ? ` avec ${n} rendez-vous` : ''}.`);
+    if (!n) return go();
+    ask({title: `Retirer ${M.formatDayTitle(iso)} ?`, body: `<p>${n} rendez-vous de ce jour seront supprimés. Vous pouvez annuler avec ⌘Z.</p>`, actions: [{label: 'Annuler', value: false}, {label: 'Retirer le jour', value: true, kind: 'danger'}]}).then(ok => ok && go());
+  } else mutation(s => { s.selectedDates = [...new Set([...s.selectedDates, iso])].sort(); });
+}
+async function editAppointment(id) {
+  const a = S.appointments.find(x => x.id === id); if (!a) return;
+  const st = S.students.find(s => s.id === a.studentId);
+  const dates = [...S.selectedDates].sort();
+  const res = await ask({title: st?.name || 'Rendez-vous', body: `<div class="ec-form-grid"><label>Jour <select name="date">${dates.map(d => `<option value="${d}"${d === a.date ? ' selected' : ''}>${esc(M.formatDayTitle(d))}</option>`).join('')}</select></label><label>Heure <select name="start">${timeOptions(S.settings.startMinutes, S.settings.endMinutes - 5, 5, a.startMinutes)}</select></label><label>Durée <select name="duration">${numOptions([5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 75, 90], a.durationMinutes, 'min')}</select></label></div>`, actions: [{label: 'Retirer le rendez-vous', value: 'remove', kind: 'danger'}, {label: 'Annuler', value: null}, {label: 'Enregistrer', value: f => ({date: f.elements.date.value, start: +f.elements.start.value, duration: +f.elements.duration.value}), kind: 'primary'}]});
+  if (res === 'remove') { mutation(s => M.removeAppointment(s, id), 'Rendez-vous retiré.'); return; }
+  if (!res || typeof res !== 'object') return;
+  let ok = true;
+  mutation(s => { ok = M.placeStudent(s, a.studentId, res.date, res.start, res.duration); });
+  if (!ok) notice('Ce créneau chevauche un autre rendez-vous ou sort de la plage horaire.');
+}
+
+// Glisser-déposer dans le calendrier (souris : tout de suite ; doigt : après un appui long).
+let drag = null, hold = null;
+function startDrag(kind, el, x, y, pointerId, touch) {
+  closeMenus();
+  const a = kind === 'appt' ? S.appointments.find(v => v.id === el.dataset.appt) : null;
+  const studentId = kind === 'appt' ? a?.studentId : el.dataset.chip;
+  if (!studentId) return;
+  const duration = a?.durationMinutes ?? S.settings.defaultDuration;
+  const r = el.getBoundingClientRect();
+  const z = view.zoom;
+  const grabY = kind === 'appt' ? Math.max(0, Math.min(r.height, y - r.top)) : 10 * z;
+  const ghost = document.createElement('div');
+  ghost.className = 'ec-ghost';
+  const st = S.students.find(s => s.id === studentId);
+  ghost.innerHTML = `<span data-ghost-time></span><strong>${esc(st?.name || '')}</strong>`;
+  root.append(ghost);
+  const preview = document.createElement('div'); preview.className = 'ec-drop'; preview.hidden = true;
+  drag = {kind, el, a, studentId, duration, grabY, ghost, preview, pointerId, touch, target: null, x, y};
+  el.classList.add('ec-dragging'); root.classList.add('ec-is-dragging');
+  moveDrag(x, y);
+  drag.raf = requestAnimationFrame(dragTick);
+}
+function moveDrag(x, y) {
+  const d = drag; if (!d) return; d.x = x; d.y = y;
+  d.ghost.style.left = x + 12 + 'px'; d.ghost.style.top = y - d.grabY + 'px';
+  d.ghost.hidden = true;
+  const under = document.elementFromPoint(x, y);
+  d.ghost.hidden = false;
+  const grid = under?.closest?.('[data-day-grid]'), tray = under?.closest?.('[data-tray]');
+  d.target = null;
+  if (grid) {
+    const gr = grid.getBoundingClientRect(), z = view.zoom;
+    let start = S.settings.startMinutes + Math.round((y - d.grabY - gr.top) / (PPM * z) / M.SLOT) * M.SLOT;
+    start = Math.max(S.settings.startMinutes, Math.min(S.settings.endMinutes - d.duration, start));
+    const date = grid.dataset.dayGrid;
+    const ok = M.canPlace(S, {date, startMinutes: start, durationMinutes: d.duration, ignoreId: d.a?.id});
+    d.target = {type: 'grid', date, start, ok};
+    if (d.preview.parentElement !== grid) grid.append(d.preview);
+    d.preview.hidden = false; d.preview.style.top = (start - S.settings.startMinutes) * PPM + 'px'; d.preview.style.height = d.duration * PPM + 'px';
+    d.preview.classList.toggle('ec-bad', !ok);
+    d.ghost.querySelector('[data-ghost-time]').textContent = `${M.formatTime(start)} – ${M.formatTime(start + d.duration)}${ok ? '' : ' · occupé'}`;
+    d.ghost.classList.toggle('ec-bad', !ok);
+  } else {
+    d.preview.hidden = true; d.ghost.classList.remove('ec-bad');
+    if (tray && d.kind === 'appt') { d.target = {type: 'tray'}; d.ghost.querySelector('[data-ghost-time]').textContent = 'Retirer du calendrier'; }
+    else d.ghost.querySelector('[data-ghost-time]').textContent = 'Déposer dans une journée';
+  }
+  $$('[data-tray]').forEach(t => t.classList.toggle('ec-drop-here', d.target?.type === 'tray'));
+}
+function dragTick() {
+  const d = drag; if (!d) return;
+  const r = vp.getBoundingClientRect(), E = 48; let dx = 0, dy = 0;
+  if (d.x < r.left + E) dx = -(r.left + E - d.x) / 3; else if (d.x > r.right - E) dx = (d.x - (r.right - E)) / 3;
+  if (d.y < r.top + E) dy = -(r.top + E - d.y) / 3; else if (d.y > r.bottom - E) dy = (d.y - (r.bottom - E)) / 3;
+  if (dx || dy) { vp.scrollLeft += dx; vp.scrollTop += dy; moveDrag(d.x, d.y); }
+  d.raf = requestAnimationFrame(dragTick);
+}
+function endDrag(apply) {
+  const d = drag; if (!d) return; drag = null;
+  cancelAnimationFrame(d.raf); d.ghost.remove(); d.preview.remove(); d.el.classList.remove('ec-dragging'); root.classList.remove('ec-is-dragging');
+  $$('[data-tray]').forEach(t => t.classList.remove('ec-drop-here'));
+  suppressClick = Date.now();
+  if (!apply || !d.target) return;
+  const st = S.students.find(s => s.id === d.studentId);
+  if (d.target.type === 'tray' && d.a) { mutation(s => M.removeAppointment(s, d.a.id), `${st?.name || 'Élève'} : rendez-vous retiré.`); return; }
+  if (d.target.type === 'grid') {
+    if (!d.target.ok) { notice('Ce créneau est déjà pris ou sort de la plage horaire.'); return; }
+    mutation(s => M.placeStudent(s, d.studentId, d.target.date, d.target.start, d.duration), `${st?.name || 'Élève'} · ${M.formatDayTitle(d.target.date)} à ${M.formatTime(d.target.start)}`);
+  }
+}
+let resize = null, suppressClick = 0;
+panes.calendar.addEventListener('pointerdown', e => {
+  if (e.button > 0 || drag || resize) return;
+  const handle = e.target.closest('[data-resize]');
+  if (handle) {
+    e.preventDefault(); e.stopPropagation();
+    const a = S.appointments.find(v => v.id === handle.dataset.resize), block = handle.closest('[data-appt]');
+    resize = {a, block, top: block.getBoundingClientRect().top, duration: a.durationMinutes, pointerId: e.pointerId};
+    block.classList.add('ec-resizing'); return;
+  }
+  const el = e.target.closest('[data-chip],[data-appt]'); if (!el) return;
+  const kind = el.dataset.appt ? 'appt' : 'chip';
+  if (e.pointerType === 'mouse') { e.stopPropagation(); hold = {kind, el, x: e.clientX, y: e.clientY, pointerId: e.pointerId, mouse: true}; return; }
+  hold = {kind, el, x: e.clientX, y: e.clientY, pointerId: e.pointerId, timer: setTimeout(() => { const h = hold; hold = null; if (h) { startDrag(h.kind, h.el, h.x, h.y, h.pointerId, true); navigator.vibrate?.(10); } }, 380)};
+}, true);
+document.addEventListener('pointermove', e => {
+  if (resize && e.pointerId === resize.pointerId) {
+    const z = view.zoom, minutes = Math.max(M.SLOT, Math.round((e.clientY - resize.top) / (PPM * z) / M.SLOT) * M.SLOT);
+    const ok = M.canPlace(S, {date: resize.a.date, startMinutes: resize.a.startMinutes, durationMinutes: minutes, ignoreId: resize.a.id});
+    resize.duration = minutes; resize.ok = ok;
+    resize.block.style.height = minutes * PPM + 'px'; resize.block.classList.toggle('ec-bad', !ok);
+    const em = resize.block.querySelector('.ec-appt-time em'); if (em) em.textContent = minutes + '′';
+    return;
+  }
+  if (hold && e.pointerId === hold.pointerId) {
+    const dist = Math.hypot(e.clientX - hold.x, e.clientY - hold.y);
+    if (hold.mouse && dist > 4) { const h = hold; hold = null; startDrag(h.kind, h.el, h.x, h.y, h.pointerId, false); moveDrag(e.clientX, e.clientY); }
+    else if (!hold.mouse && dist > 8) { clearTimeout(hold.timer); hold = null; }
+    return;
+  }
+  if (drag && e.pointerId === drag.pointerId) { e.preventDefault(); moveDrag(e.clientX, e.clientY); }
+}, {passive: false});
+document.addEventListener('touchmove', e => { if (drag || resize) { if (e.cancelable) e.preventDefault(); const t = e.touches[0]; if (drag && t) moveDrag(t.clientX, t.clientY); } }, {passive: false, capture: true});
+document.addEventListener('pointerup', e => {
+  if (resize && e.pointerId === resize.pointerId) {
+    const r = resize; resize = null; r.block.classList.remove('ec-resizing', 'ec-bad'); suppressClick = Date.now();
+    if (r.duration !== r.a.durationMinutes) { if (r.ok) mutation(s => { const a = s.appointments.find(v => v.id === r.a.id); a.durationMinutes = r.duration; M.dropOverrides(s, a.id); }, `Durée : ${r.duration} minutes.`); else { notice('Ce rendez-vous chevaucherait le suivant ou dépasserait la fin.'); renderCalendar(); } }
+    return;
+  }
+  if (hold && e.pointerId === hold.pointerId) { clearTimeout(hold.timer); hold = null; }
+  if (drag && e.pointerId === drag.pointerId) endDrag(true);
+});
+document.addEventListener('pointercancel', e => {
+  if (hold && e.pointerId === hold.pointerId) { clearTimeout(hold.timer); hold = null; }
+  if (drag && e.pointerId === drag.pointerId && !drag.touch) endDrag(false);
+});
+document.addEventListener('touchend', e => { if (drag?.touch && !e.touches.length) endDrag(true); }, true);
+document.addEventListener('contextmenu', e => { if (hold || drag || (TOUCH && e.target.closest?.('[data-chip],[data-appt]'))) e.preventDefault(); }, true);
+
+// ---------- 3 · Messages ----------
+// Éditeur simple (gras, italique, souligné, couleur, lien) ; le texte est gardé en delta.
+function opsFromEditor(el) {
+  const ops = [];
+  const push = (insert, attrs) => { if (!insert) return; const last = ops.at(-1); const key = JSON.stringify(attrs || {}); if (last && JSON.stringify(last.attributes || {}) === key) last.insert += insert; else ops.push(attrs && Object.keys(attrs).length ? {insert, attributes: {...attrs}} : {insert}); };
+  const walk = (node, attrs) => {
+    for (const child of node.childNodes) {
+      if (child.nodeType === 3) { push(child.nodeValue.replace(/ /g, ' '), attrs); continue; }
+      if (child.nodeType !== 1) continue;
+      const tag = child.tagName;
+      if (tag === 'BR') { push('\n', {}); continue; }
+      const a = {...attrs};
+      if (tag === 'B' || tag === 'STRONG') a.bold = true;
+      if (tag === 'I' || tag === 'EM') a.italic = true;
+      if (tag === 'U') a.underline = true;
+      if (tag === 'S' || tag === 'STRIKE') a.strike = true;
+      if (tag === 'A' && child.getAttribute('href')) a.link = child.getAttribute('href');
+      const st = child.style;
+      if (st?.fontWeight === 'bold' || +st?.fontWeight >= 600) a.bold = true;
+      if (st?.fontStyle === 'italic') a.italic = true;
+      if (st?.textDecorationLine?.includes('underline')) a.underline = true;
+      const color = child.getAttribute('color') || st?.color; if (color) a.color = toHex(color);
+      const block = /^(DIV|P|LI|H\d)$/.test(tag);
+      if (block && ops.length && !plainFromOpsTail(ops).endsWith('\n')) push('\n', {});
+      walk(child, a);
+      if (block && !plainFromOpsTail(ops).endsWith('\n')) push('\n', {});
+    }
+  };
+  walk(el, {});
+  if (!plainFromOpsTail(ops).endsWith('\n')) push('\n', {});
+  return ops.map(o => { if (o.attributes) { for (const k of Object.keys(o.attributes)) if (o.attributes[k] == null || o.attributes[k] === '') delete o.attributes[k]; if (!Object.keys(o.attributes).length) delete o.attributes; } return o; });
+}
+const plainFromOpsTail = ops => ops.length ? ops.at(-1).insert : '';
+function toHex(c) { const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(c); return m ? '#' + [m[1], m[2], m[3]].map(v => (+v).toString(16).padStart(2, '0')).join('') : c; }
+const toolbar = target => `<div class="ec-toolbar" data-toolbar="${target}" role="toolbar" aria-label="Mise en forme"><button type="button" data-cmd="bold" title="Gras (⌘B)" aria-label="Gras"><b>G</b></button><button type="button" data-cmd="italic" title="Italique (⌘I)" aria-label="Italique"><i>I</i></button><button type="button" data-cmd="underline" title="Souligné (⌘U)" aria-label="Souligné"><u>S</u></button><span class="ec-sep"></span>${['#1d1d1f', '#1f4e79', '#0563c1', '#c00000', '#2e7d32'].map(c => `<button type="button" data-color="${c}" class="ec-swatch" style="--c:${c}" title="Couleur" aria-label="Couleur ${c}"></button>`).join('')}<span class="ec-sep"></span><button type="button" data-cmd="link" title="Lien" aria-label="Lien">🔗</button><button type="button" data-cmd="removeFormat" title="Effacer la mise en forme" aria-label="Effacer la mise en forme">⌫</button></div>`;
+function renderMessages() {
+  const s = S.settings, k = ui.kind, l = ui.lang, t = S.templates[k + ':' + l] || M.defaultTemplate(k, l);
+  const isDefault = JSON.stringify(t) === JSON.stringify(M.defaultTemplate(k, l));
+  const seg = (name, items, value) => `<div class="ec-seg" role="tablist">${items.map(([v, label]) => `<button type="button" role="tab" data-${name}="${v}" aria-selected="${v === value}">${label}</button>`).join('')}</div>`;
+  panes.messages.innerHTML = paneHead('messages', 'Messages', null, 'Les modèles, remplis automatiquement pour chaque élève.', '')
+    + `<div class="ec-msg-settings"><label>Trimestre <select data-msg-setting="trimester"><option value="1"${s.trimester === '1' ? ' selected' : ''}>1er trimestre</option><option value="2"${s.trimester === '2' ? ' selected' : ''}>2e trimestre</option><option value="3"${s.trimester === '3' ? ' selected' : ''}>3e trimestre</option></select></label><label>Rappel <select data-msg-setting="reminderDays">${[0, 1, 2, 3, 4, 5, 7].map(v => `<option value="${v}"${v === s.reminderDays ? ' selected' : ''}>${v === 0 ? 'le jour même' : v === 1 ? '1 jour avant' : v + ' jours avant'}</option>`).join('')}</select></label><label>à <select data-msg-setting="reminderTime">${timeOptions(6 * 60, 21 * 60, 15, M.parseTime(s.reminderTime, 15 * 60))}</select></label></div>`
+    + `<div class="ec-msg-tabs">${seg('kind', M.KINDS.map(x => [x, M.KIND_LABELS[x]]), k)}${seg('lang', M.LANGUAGES.map(x => [x, M.LANGUAGE_SHORT[x]]), l)}</div>`
+    + (k === 'eb' ? '<p class="ec-note">Ce texte est à copier dans e-Bichelchen : la version web ne peut pas s’y connecter elle-même.</p>' : '')
+    + `<label class="ec-field">Objet<input data-template-subject data-focus="subject:${k}:${l}" value="${esc(t.subject)}" spellcheck="true"></label>`
+    + `<div class="ec-editor">${toolbar('template')}<div class="ec-rich" contenteditable="true" data-rich="template" role="textbox" aria-multiline="true" aria-label="Texte du message" spellcheck="true">${M.htmlFromDelta(t.deltaJson, {wrap: false})}</div></div>`
+    + `<div class="ec-placeholders"><span>Insérer :</span>${M.PLACEHOLDERS.map(([p, label]) => `<button type="button" data-insert="${p}" title="${esc(label)}">${p.slice(1, -1)}</button>`).join('')}</div>`
+    + `<div class="ec-msg-foot"><button type="button" class="ec-button ec-quiet" data-action="reset-template"${isDefault ? ' disabled' : ''}>Rétablir le texte d’origine</button><span class="ec-muted">${M.KIND_LABELS[k]} · ${M.LANGUAGE_LABELS[l]}</span></div>`
+    + `<div class="ec-signature"><h3>Signature <small>ajoutée sous chaque e-mail</small></h3><p class="ec-muted">« [FORMULE] » devient « Bien cordialement, », « Mit freundlichen Grüßen, »… selon la langue du contact.</p><div class="ec-editor">${toolbar('signature')}<div class="ec-rich ec-rich-small" contenteditable="true" data-rich="signature" role="textbox" aria-multiline="true" aria-label="Signature" spellcheck="false">${M.htmlFromDelta(s.signatureDeltaJson, {wrap: false})}</div></div><div class="ec-logo-row">${s.logoDataUrl ? `<img src="${esc(s.logoDataUrl)}" alt="Logo" class="ec-logo-preview"><label class="ec-check-label"><input type="checkbox" data-msg-setting="useLogo"${s.useLogo ? ' checked' : ''}> Logo sous la signature</label><button type="button" class="ec-button ec-quiet" data-action="remove-logo">Retirer</button>` : '<button type="button" class="ec-button" data-action="logo">Ajouter un logo…</button>'}<span class="ec-muted">Le logo n’apparaît qu’avec « Copier » (Outlook n’accepte pas d’image dans un lien).</span></div></div>`;
+}
+let richTimer = 0, subjectTimer = 0;
+function commitRich(el) {
+  clearTimeout(richTimer);
+  const delta = JSON.stringify(opsFromEditor(el));
+  if (el.dataset.rich === 'signature') mutation(s => { s.settings.signatureDeltaJson = delta; }, null, {skip: ['messages']});
+  else { const key = ui.kind + ':' + ui.lang; mutation(s => { const t = s.templates[key] || M.defaultTemplate(ui.kind, ui.lang); s.templates[key] = {...t, deltaJson: delta}; }, null, {skip: ['messages']}); syncResetButton(); }
+}
+function syncResetButton() { const b = $('[data-action="reset-template"]', panes.messages); if (b) b.disabled = JSON.stringify(S.templates[ui.kind + ':' + ui.lang]) === JSON.stringify(M.defaultTemplate(ui.kind, ui.lang)); }
+panes.messages.addEventListener('input', e => {
+  if (e.target.matches('[data-rich]')) { clearTimeout(richTimer); const el = e.target; richTimer = setTimeout(() => commitRich(el), 500); }
+  if (e.target.matches('[data-template-subject]')) { const key = ui.kind + ':' + ui.lang, v = e.target.value; clearTimeout(subjectTimer); subjectTimer = setTimeout(() => { mutation(s => { const t = s.templates[key] || M.defaultTemplate(ui.kind, ui.lang); s.templates[key] = {...t, subject: v}; }, null, {skip: ['messages']}); syncResetButton(); }, 400); }
+});
+panes.messages.addEventListener('focusout', e => { if (e.target.matches('[data-rich]')) commitRich(e.target); });
+panes.messages.addEventListener('paste', e => {
+  if (!e.target.closest('[data-rich]')) return;
+  e.preventDefault();
+  const text = e.clipboardData?.getData('text/plain') || '';
+  document.execCommand('insertText', false, text);
+});
+panes.messages.addEventListener('change', e => {
+  const k = e.target.dataset.msgSetting; if (!k) return;
+  if (k === 'useLogo') { mutation(s => { s.settings.useLogo = e.target.checked; }); return; }
+  if (k === 'reminderTime') { mutation(s => { s.settings.reminderTime = M.formatTime(+e.target.value); }); return; }
+  mutation(s => { s.settings[k] = k === 'reminderDays' ? +e.target.value : e.target.value; });
+});
+let lastRich = null;
+panes.messages.addEventListener('focusin', e => { const r = e.target.closest('[data-rich]'); if (r) lastRich = r; });
+panes.messages.addEventListener('mousedown', e => { if (e.target.closest('.ec-toolbar,[data-insert]')) e.preventDefault(); });
+panes.messages.addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.kind) { flushRich(); ui.kind = b.dataset.kind; saveUi(); renderMessages(); return; }
+  if (b.dataset.lang) { flushRich(); ui.lang = b.dataset.lang; saveUi(); renderMessages(); return; }
+  const bar = b.closest('[data-toolbar]');
+  if (bar) {
+    const target = $(`[data-rich="${bar.dataset.toolbar}"]`, panes.messages);
+    if (document.activeElement !== target && lastRich !== target) { target.focus(); }
+    if (b.dataset.color) document.execCommand('foreColor', false, b.dataset.color);
+    else if (b.dataset.cmd === 'link') {
+      const sel = window.getSelection(), range = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+      const url = await ask({title: 'Ajouter un lien', body: '<label class="ec-field">Adresse<input name="url" autofocus placeholder="https://… ou mailto:…"></label>', actions: [{label: 'Annuler', value: null}, {label: 'Ajouter', value: f => f.elements.url.value.trim(), kind: 'primary'}]});
+      target.focus(); if (range) { sel.removeAllRanges(); sel.addRange(range); }
+      if (url && /^(https?:|mailto:|tel:)/i.test(url)) document.execCommand('createLink', false, url); else if (url) notice('Le lien doit commencer par https://, mailto: ou tel:.');
+    } else document.execCommand(b.dataset.cmd, false, null);
+    commitRich(target); return;
+  }
+  if (b.dataset.insert) {
+    const target = lastRich && lastRich.isConnected && lastRich.dataset.rich === 'template' ? lastRich : $('[data-rich="template"]', panes.messages);
+    const subject = document.activeElement?.matches?.('[data-template-subject]') ? document.activeElement : null;
+    if (subject) { const i = subject.selectionStart ?? subject.value.length; subject.setRangeText(b.dataset.insert, i, subject.selectionEnd ?? i, 'end'); subject.dispatchEvent(new Event('input', {bubbles: true})); return; }
+    if (document.activeElement !== target) { target.focus(); const r = document.createRange(); r.selectNodeContents(target); r.collapse(false); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
+    document.execCommand('insertText', false, b.dataset.insert); commitRich(target); return;
+  }
+});
+panes.messages.addEventListener('focusin', e => { if (e.target.matches('[data-template-subject]')) lastRich = null; });
+function flushRich() { const el = $('[data-rich]:focus', panes.messages) || (lastRich?.isConnected ? lastRich : null); if (el) commitRich(el); }
+
+// ---------- 4 · Envoi ----------
+const CHANNELS = [['email', 'Confirmations'], ['reminder', 'Rappels'], ['eb', 'e-Bichelchen']];
+function renderSend() {
+  const ch = ui.channel, now = new Date();
+  const entries = M.sendEntries(S, ch, now);
+  const counts = Object.fromEntries(CHANNELS.map(([c]) => { const list = M.sendEntries(S, c, now); return [c, [list.filter(e => M.isSent(S, e)).length, list.length]]; }));
+  const tabs = `<div class="ec-seg ec-seg-big" role="tablist">${CHANNELS.map(([c, label]) => `<button type="button" role="tab" data-channel="${c}" aria-selected="${c === ch}">${label} <small>${counts[c][1] ? `${counts[c][0]}/${counts[c][1]}` : '0'}</small></button>`).join('')}</div>`;
+  const notes = [];
+  const unplaced = S.students.filter(s => s.name.trim() && !M.appointmentFor(S, s.id));
+  if (unplaced.length) notes.push(`<p class="ec-note ec-warn">${unplaced.length} élève${unplaced.length > 1 ? 's n’ont' : ' n’a'} pas encore de rendez-vous : ${unplaced.slice(0, 4).map(s => esc(s.name)).join(', ')}${unplaced.length > 4 ? '…' : ''}.</p>`);
+  if (ch !== 'eb') {
+    const noMail = S.students.filter(s => M.appointmentFor(S, s.id) && !s.email1.trim() && !s.email2.trim());
+    if (noMail.length) notes.push(`<p class="ec-note ec-warn">Sans adresse e-mail : ${noMail.slice(0, 4).map(s => esc(s.name)).join(', ')}${noMail.length > 4 ? '…' : ''}.</p>`);
+    notes.push(S.settings.mailClient === 'outlook'
+      ? `<p class="ec-note">« Ouvrir » prépare le message dans Outlook sur le web (connecté avec votre compte education.lu) ; il ne reste qu’à cliquer sur Envoyer. Outlook reçoit le texte sans mise en forme : pour la garder, utilisez « Copier » et collez dans le message.${ch === 'reminder' ? '<br><strong>Rappels :</strong> dans Outlook, ouvrez le menu à côté de « Envoyer », choisissez « Planifier l’envoi » et indiquez le moment affiché pour chaque élève.' : ''}</p>`
+      : `<p class="ec-note">« Ouvrir » prépare le message dans votre application de messagerie.${ch === 'reminder' ? ' Pour les rappels, programmez l’envoi au moment indiqué.' : ''}</p>`);
+  } else notes.push('<p class="ec-note">« Copier » met l’objet et le texte dans le presse-papiers ; collez-les dans e-Bichelchen.</p>');
+  const rows = entries.map(e => {
+    const sent = M.isSent(S, e), open = expanded.has(e.id);
+    const due = ch === 'reminder' ? M.reminderDueAt(e.appointment, S.settings) : null;
+    const late = due && due < now;
+    const msg = open ? M.renderMessage(S, {kind: e.kind, student: e.student, appointment: e.appointment, language: e.language}) : null;
+    return `<div class="ec-send-row${sent ? ' ec-is-sent' : ''}" data-entry="${esc(e.id)}"><button type="button" class="ec-check" data-toggle-sent aria-pressed="${sent}" title="${sent ? 'Marqué comme envoyé · cliquer pour annuler' : 'Marquer comme envoyé'}" aria-label="Envoyé">${icon('check')}</button><div class="ec-who"><strong>${esc(e.student.name)}</strong><small>${esc(e.contactLabel)}${e.recipients[0] ? ' · ' + esc(e.recipients[0]) : ''}</small></div><span class="ec-lang">${M.LANGUAGE_SHORT[e.language]}</span><div class="ec-when"><span>${esc(M.formatDateShort(e.appointment.date))} · ${M.formatTime(e.appointment.startMinutes)}</span>${due ? `<small class="${late ? 'ec-late' : ''}">${icon('clock')}${late ? 'moment dépassé : ' : 'envoi '}${esc(M.formatDateTimeFr(due))}</small>` : ''}</div><div class="ec-row-actions"><button type="button" class="ec-button ec-quiet" data-preview aria-expanded="${open}">${icon('eye')}Aperçu</button><button type="button" class="ec-button" data-copy>${icon('copy')}Copier</button>${ch !== 'eb' ? `<button type="button" class="ec-button ${sent ? '' : 'ec-primary'}" data-open-mail${e.recipients.every(M.validEmail) ? '' : ' disabled title="Adresse e-mail invalide"'}>${icon('send')}Ouvrir</button>` : ''}</div></div>${open ? `<div class="ec-preview" data-preview-of="${esc(e.id)}"><div class="ec-preview-subject"><span>Objet</span><strong>${esc(msg.subject)}</strong></div><div class="ec-preview-body">${msg.html}</div><div class="ec-preview-actions">${msg.overridden ? '<span class="ec-tag">texte modifié pour cet élève</span><button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : ''}<button type="button" class="ec-button ec-quiet" data-edit-override>${icon('pencil')}Modifier pour cet élève</button></div></div>` : ''}`;
+  }).join('');
+  const actions = `<label class="ec-inline">Messagerie <select data-mail-client><option value="outlook"${S.settings.mailClient !== 'mailto' ? ' selected' : ''}>Outlook sur le web</option><option value="mailto"${S.settings.mailClient === 'mailto' ? ' selected' : ''}>Application de messagerie</option></select></label>`;
+  const [done, total] = counts[ch];
+  panes.send.innerHTML = paneHead('send', 'Envoi', null, total ? `${done} sur ${total} envoyé${done > 1 ? 's' : ''}` : 'Les messages prêts à partir.', actions) + tabs + notes.join('')
+    + (entries.length ? `<div class="ec-send-list">${rows}</div>` : `<div class="ec-empty ec-empty-small"><p>${S.appointments.length ? (ch === 'eb' ? 'Aucun rendez-vous à venir.' : 'Aucun rendez-vous à venir avec une adresse e-mail.') : 'Placez d’abord les rendez-vous dans le calendrier.'}</p></div>`);
+}
+function entryById(id) { for (const [c] of CHANNELS) { const e = M.sendEntries(S, c, new Date()).find(x => x.id === id); if (e) return e; } return null; }
+async function copyMessage(e) {
+  const m = M.renderMessage(S, {kind: e.kind, student: e.student, appointment: e.appointment, language: e.language});
+  const plain = e.kind === 'eb' ? `${m.subject}\n\n${m.plain}` : m.plain;
+  try {
+    if (navigator.clipboard && globalThis.ClipboardItem && e.kind !== 'eb') await navigator.clipboard.write([new ClipboardItem({'text/html': new Blob([m.html], {type: 'text/html'}), 'text/plain': new Blob([plain], {type: 'text/plain'})})]);
+    else await navigator.clipboard.writeText(plain);
+    notice(e.kind === 'eb' ? 'Objet et texte copiés : collez-les dans e-Bichelchen.' : 'Message copié (avec mise en forme) : collez-le dans le corps du message.');
+  } catch { await ask({title: 'Copier le message', body: `<textarea class="ec-textarea" rows="12" readonly>${esc(plain)}</textarea>`, onOpen: f => { const t = f.querySelector('textarea'); t.focus(); t.select(); }}); }
+}
+function openMail(e) {
+  const m = M.renderMessage(S, {kind: e.kind, student: e.student, appointment: e.appointment, language: e.language});
+  const data = {to: e.recipients, subject: m.subject, body: m.plain};
+  if (S.settings.mailClient === 'mailto') location.href = M.mailtoUrl(data);
+  else window.open(M.outlookUrl(data), '_blank', 'noopener');
+  if (!M.isSent(S, e)) {
+    mutation(s => { const fresh = entryById(e.id); if (fresh) M.setSent(s, fresh, true); });
+    notice(`${e.student.name} : marqué comme envoyé.`, {label: 'Annuler', run: () => mutation(s => { const fresh = entryById(e.id); if (fresh) M.setSent(s, fresh, false); })});
+  }
+}
+async function editOverride(e) {
+  const m = M.renderMessage(S, {kind: e.kind, student: e.student, appointment: e.appointment, language: e.language});
+  const cur = S.messageOverrides[m.key];
+  const t = S.templates[e.kind + ':' + e.language] || M.defaultTemplate(e.kind, e.language);
+  const values = M.placeholderValues(e.student, e.appointment, S.settings, e.language);
+  const bodyHtml = cur ? M.htmlFromDelta(cur.deltaJson, {wrap: false}) : M.htmlFromOps(M.decodeOps(t.deltaJson).map(o => typeof o.insert === 'string' ? {...o, insert: M.fillPlaceholders(o.insert, values)} : o), {wrap: false});
+  const res = await ask({wide: true, title: `Message pour ${e.student.name}`, body: `<p class="ec-muted">Ce texte remplace le modèle seulement pour cet élève (${M.LANGUAGE_LABELS[e.language]}). La signature s’ajoute ensuite.</p><label class="ec-field">Objet<input name="subject" value="${esc(m.subject)}"></label><div class="ec-editor"><div class="ec-rich" contenteditable="true" data-override-body>${bodyHtml}</div></div>`, actions: [{label: 'Annuler', value: null}, {label: 'Enregistrer', value: f => ({subject: f.elements.subject.value, delta: JSON.stringify(opsFromEditor(f.querySelector('[data-override-body]')))}), kind: 'primary'}]});
+  if (!res) return;
+  mutation(s => { s.messageOverrides[m.key] = {subject: res.subject, deltaJson: res.delta}; }, 'Texte modifié pour cet élève.');
+}
+panes.send.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.channel) { ui.channel = b.dataset.channel; saveUi(); renderSend(); return; }
+  const row = b.closest('[data-entry]') || b.closest('[data-preview-of]');
+  const id = row?.dataset.entry || row?.dataset.previewOf; if (!id) return;
+  const entry = entryById(id); if (!entry) return;
+  if (b.hasAttribute('data-toggle-sent')) { const v = !M.isSent(S, entry); mutation(s => { const fresh = entryById(id); if (fresh) M.setSent(s, fresh, v); }); return; }
+  if (b.hasAttribute('data-preview')) { if (expanded.has(id)) expanded.delete(id); else expanded.add(id); renderSend(); return; }
+  if (b.hasAttribute('data-copy')) { copyMessage(entry); return; }
+  if (b.hasAttribute('data-open-mail')) { openMail(entry); return; }
+  if (b.hasAttribute('data-edit-override')) { editOverride(entry); return; }
+  if (b.hasAttribute('data-reset-override')) { const key = M.overrideKey(entry.channel, entry.student.id, entry.appointment.id, entry.language); mutation(s => { delete s.messageOverrides[key]; }, 'Le modèle s’applique de nouveau.'); }
+});
+panes.send.addEventListener('change', e => { if (e.target.matches('[data-mail-client]')) mutation(s => { s.settings.mailClient = e.target.value === 'mailto' ? 'mailto' : 'outlook'; }); });
+
+// ---------- Clics communs ----------
+root.addEventListener('click', async e => {
+  if (Date.now() - suppressClick < 350 && e.target.closest('[data-appt],[data-chip]')) { e.preventDefault(); e.stopPropagation(); return; }
+  const b = e.target.closest('button,[data-appt]'); if (!b) return;
+  if (!b.closest('details')) closeMenus();
+  if (b.dataset.go) { goTo(b.dataset.go); return; }
+  if (b.dataset.removeStudent) { removeStudent(b.dataset.removeStudent); return; }
+  if (b.dataset.gotoAppt) { const a = S.appointments.find(x => x.id === b.dataset.gotoAppt); if (a) focusAppointment(a.id); return; }
+  if (b.dataset.sort) { b.closest('details').open = false; const by = b.dataset.sort; mutation(s => { s.students = M.sortStudents(s.students, by); }, by === 'last' ? 'Élèves triés par nom de famille.' : 'Élèves triés par prénom.'); return; }
+  if (b.dataset.toggleDate) { toggleDate(b.dataset.toggleDate); return; }
+  if (b.dataset.removeDate) { toggleDate(b.dataset.removeDate); return; }
+  if (b.dataset.month) { const cur = ui.month ? M.parseDate(ui.month + '-01') : (S.selectedDates[0] ? M.parseDate(S.selectedDates[0].slice(0, 7) + '-01') : new Date()); const d = new Date(cur.getFullYear(), cur.getMonth() + +b.dataset.month, 1); ui.month = M.isoDate(d).slice(0, 7); saveUi(); renderCalendar(); return; }
+  if (b.dataset.appt) { editAppointment(b.dataset.appt); return; }
+  const a = b.dataset.action; if (!a) return;
+  switch (a) {
+    case 'home': home(true); break;
+    case 'undo': undo(); break;
+    case 'redo': redo(); break;
+    case 'add-student': addStudent(); break;
+    case 'csv': closeMenus(); $('[data-csv-file]').click(); break;
+    case 'paste-names': closeMenus(); pasteNames(); break;
+    case 'auto-place': { let r; mutation(s => { r = M.autoPlace(s); }); notice(r.placed ? `${r.placed} élève${r.placed > 1 ? 's placés' : ' placé'}${r.missing ? ` · ${r.missing} sans place : ajoutez un jour ou élargissez la plage` : ''}.` : 'Plus de créneau libre : ajoutez un jour ou élargissez la plage horaire.'); break; }
+    case 'reset-template': { const key = ui.kind + ':' + ui.lang; mutation(s => { s.templates[key] = M.defaultTemplate(ui.kind, ui.lang); }, 'Texte d’origine rétabli.'); break; }
+    case 'logo': $('[data-logo-file]').click(); break;
+    case 'remove-logo': mutation(s => { s.settings.logoDataUrl = ''; s.settings.useLogo = false; }, 'Logo retiré.'); break;
+    case 'zoom-in': zoomTo(view.zoom * 1.2); break;
+    case 'zoom-out': zoomTo(view.zoom / 1.2); break;
+    case 'zoom-reset': zoomTo(1); break;
+    case 'fit': fitAll(); break;
+    case 'fullscreen': toggleFullscreen(); break;
+    case 'new': closeMenus(); newSession(); break;
+    case 'open': closeMenus(); openFile(); break;
+    case 'save': closeMenus(); saveFile(false); break;
+    case 'save-as': closeMenus(); saveFile(true); break;
+    case 'export-csv': closeMenus(); exportCsv(); break;
+    case 'reset-templates': closeMenus(); resetTemplates(); break;
+    case 'about': closeMenus(); about(); break;
+  }
+});
+$('[data-save]').addEventListener('click', () => saveFile(false));
+document.addEventListener('pointerdown', e => { if (!e.target.closest('details')) closeMenus(); }, true);
+$('[data-logo-file]').addEventListener('change', async e => {
+  const file = e.target.files?.[0]; e.target.value = ''; if (!file) return;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 360 / bmp.width, 140 / bmp.height), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * scale)); c.height = Math.max(1, Math.round(bmp.height * scale));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const url = c.toDataURL('image/png');
+    mutation(s => { s.settings.logoDataUrl = url; s.settings.useLogo = true; }, 'Logo ajouté.');
+  } catch { notice('Cette image ne peut pas être lue.'); }
+});
+
+// ---------- Fichiers ----------
+const FILE_TYPES = [{description: 'EntretienConnect', accept: {'application/json': ['.json']}}];
+function fileName() { const t = S.settings.trimester; return `EntretienConnect ${t === '1' ? '1er' : t + 'e'} trimestre ${M.isoDate(new Date())}.json`; }
+async function saveFile(as) {
+  const text = JSON.stringify(M.writeSnapshot(S), null, 1);
+  try {
+    if (globalThis.showSaveFilePicker && window.top === window) {
+      if (as || !fileHandle) fileHandle = await showSaveFilePicker({suggestedName: fileName(), types: FILE_TYPES});
+      const w = await fileHandle.createWritable(); await w.write(text); await w.close();
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type: 'application/json'})); a.download = fileName(); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    }
+    savedSig = sig(); syncSave(); notice('Fichier enregistré.');
+  } catch (err) { if (err?.name !== 'AbortError') notice('Le fichier n’a pas pu être enregistré.'); }
+}
+async function openFile() {
+  if (globalThis.showOpenFilePicker && window.top === window) {
+    try { const [h] = await showOpenFilePicker({types: FILE_TYPES}); const f = await h.getFile(); await loadFileText(await f.text(), h); } catch (err) { if (err?.name !== 'AbortError') notice('Le fichier ne peut pas être ouvert.'); }
+  } else $('[data-open-file]').click();
+}
+$('[data-open-file]').addEventListener('change', async e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) loadFileText(await f.text(), null); });
+async function loadFileText(text, handle) {
+  let snap = null; try { snap = M.readSnapshot(JSON.parse(text)); } catch {}
+  if (!snap) { notice('Ce fichier n’est pas un fichier EntretienConnect.'); return; }
+  if (hasData() && savedSig !== sig()) {
+    const go = await ask({title: 'Ouvrir ce fichier ?', body: '<p>La session actuelle n’est pas enregistrée dans un fichier. Elle sera remplacée (vous pouvez annuler avec ⌘Z).</p>', actions: [{label: 'Annuler', value: false}, {label: 'Ouvrir', value: true, kind: 'primary'}]});
+    if (!go) return;
+  }
+  undoStack.push(JSON.stringify(S)); redoStack = [];
+  S = snap; fileHandle = handle; savedSig = sig(); expanded.clear(); ui.month = null;
+  persist(); render(); home(false);
+  notice(`Fichier ouvert : ${S.students.length} élève${S.students.length === 1 ? '' : 's'}, ${S.appointments.length} rendez-vous.`);
+}
+async function newSession() {
+  if (!hasData()) { notice('La session est déjà vide.'); return; }
+  const choice = await ask({title: 'Nouvelle session', body: '<p>Les élèves, les jours, les rendez-vous et les états d’envoi seront effacés. Les modèles, la signature et les réglages restent.</p>', actions: [{label: 'Annuler', value: null}, ...(savedSig !== sig() ? [{label: 'Enregistrer d’abord', value: 'save'}] : []), {label: 'Effacer', value: 'clear', kind: 'danger'}]});
+  if (choice === 'save') { await saveFile(false); if (savedSig !== sig()) return; }
+  if (choice !== 'save' && choice !== 'clear') return;
+  mutation(s => { s.students = []; s.appointments = []; s.selectedDates = []; s.messageOverrides = {}; s.sentMessageIds = []; }, 'Nouvelle session : prête.');
+  fileHandle = null; savedSig = null; expanded.clear(); ui.month = null; render(); home(false);
+}
+function exportCsv() {
+  if (!S.appointments.length) { notice('Aucun rendez-vous à exporter.'); return; }
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [['Élève', 'Date', 'Heure', 'Durée (min)', 'Contact 1', 'Langue 1', 'Contact 2', 'Langue 2'].map(q).join(';')];
+  for (const a of [...S.appointments].sort((x, y) => x.date.localeCompare(y.date) || x.startMinutes - y.startMinutes)) { const s = S.students.find(v => v.id === a.studentId); if (s) lines.push([s.name, a.date, M.formatTime(a.startMinutes), a.durationMinutes, s.email1, M.LANGUAGE_SHORT[s.lang1], s.email2, M.LANGUAGE_SHORT[s.lang2]].map(q).join(';')); }
+  const blob = new Blob(['﻿' + lines.join('\r\n')], {type: 'text/csv'}), a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'Rendez-vous.csv'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+async function resetTemplates() {
+  const ok = await ask({title: 'Rétablir tous les modèles ?', body: '<p>Les douze textes (confirmation, rappel, e-Bichelchen · quatre langues) reprennent leur version d’origine. La signature reste.</p>', actions: [{label: 'Annuler', value: false}, {label: 'Rétablir', value: true, kind: 'danger'}]});
+  if (ok) mutation(s => { s.templates = M.defaultTemplates(); }, 'Modèles d’origine rétablis.');
+}
+function about() {
+  ask({title: 'EntretienConnect', body: `<p>Version web ${APP_VERSION} · planifier les entretiens individuels avec les parents et préparer les messages.</p><p>Les données restent sur cet appareil : la session est gardée dans ce navigateur, et « Enregistrer » crée un fichier. Les fichiers de la version installée (Flutter) s’ouvrent aussi ici.</p><p class="ec-muted">Les messages partent depuis Outlook ou votre application de messagerie. La connexion directe à Microsoft et à e-Bichelchen n’est pas possible dans un navigateur.</p>`});
+}
+
+// ---------- Caméra (zoom et déplacement) ----------
+function applyZoom() {
+  const z = view.zoom;
+  stage.style.transform = `scale(${z})`;
+  world.style.width = Math.ceil(stage.offsetWidth * z) + 'px';
+  world.style.height = Math.ceil(stage.offsetHeight * z) + 'px';
+  $('[data-zoom-label]').textContent = Math.round(z * 100) + ' %';
+}
+function zoomTo(value, anchor) {
+  const r = vp.getBoundingClientRect(), a = anchor || {x: r.width / 2, y: r.height / 2};
+  const at = {x: (vp.scrollLeft + a.x) / view.zoom, y: (vp.scrollTop + a.y) / view.zoom};
+  view.zoom = Math.max(.25, Math.min(2, value)); applyZoom();
+  vp.scrollLeft = Math.max(0, at.x * view.zoom - a.x); vp.scrollTop = Math.max(0, at.y * view.zoom - a.y);
+}
+function paneRect(name) { const p = panes[name]; return {x: p.offsetLeft, y: p.offsetTop, w: p.offsetWidth, h: p.offsetHeight}; }
+function scrollToStage(x, y, smooth) { vp.scrollTo({left: Math.max(0, x * view.zoom), top: Math.max(0, y * view.zoom), behavior: smooth ? 'smooth' : 'auto'}); }
+function goTo(name) {
+  closeMenus();
+  const r = paneRect(name), v = vp.getBoundingClientRect();
+  if (r.w * view.zoom > v.width - 48 && view.zoom > .5) { view.zoom = Math.max(.5, Math.min(view.zoom, (v.width - 48) / r.w)); applyZoom(); }
+  scrollToStage(r.x - 24 / view.zoom, r.y - 24 / view.zoom, true);
+  $$('.ec-nav [data-go]').forEach(b => b.classList.toggle('ec-current', b.dataset.go === name));
+}
+function fitAll() {
+  const v = vp.getBoundingClientRect(), b = ['students', 'calendar', 'messages', 'send'].map(paneRect);
+  const x0 = Math.min(...b.map(r => r.x)), y0 = Math.min(...b.map(r => r.y)), x1 = Math.max(...b.map(r => r.x + r.w)), y1 = Math.max(...b.map(r => r.y + r.h));
+  view.zoom = Math.max(.25, Math.min(1, (v.width - 64) / (x1 - x0), (v.height - 64) / (y1 - y0))); applyZoom();
+  scrollToStage(x0 - ((v.width / view.zoom) - (x1 - x0)) / 2, y0 - ((v.height / view.zoom) - (y1 - y0)) / 2, false);
+}
+// Vue de départ : la première étape utile, à une taille lisible.
+function home(smooth) {
+  const v = vp.getBoundingClientRect();
+  const step = !S.students.length ? 'students' : !S.appointments.length ? 'calendar' : 'students';
+  const r = paneRect(step);
+  view.zoom = Math.max(.6, Math.min(1, (v.width - 48) / r.w)); applyZoom();
+  scrollToStage(r.x - 24 / view.zoom, r.y - 24 / view.zoom, smooth);
+  $$('.ec-nav [data-go]').forEach(b => b.classList.toggle('ec-current', b.dataset.go === step));
+}
+function focusAppointment(id) {
+  const el = $(`[data-appt="${CSS.escape(id)}"]`, panes.calendar); if (!el) return goTo('calendar');
+  const v = vp.getBoundingClientRect(), r = el.getBoundingClientRect();
+  vp.scrollBy({left: r.left - v.left - v.width / 2 + r.width / 2, top: r.top - v.top - v.height / 2 + r.height / 2, behavior: 'smooth'});
+  el.classList.add('ec-flash'); setTimeout(() => el.classList.remove('ec-flash'), 1400);
+}
+// Déplacer la surface : glisser le fond à la souris ; molette + ⌘/Ctrl (ou pincer) pour zoomer.
+let pan = null;
+vp.addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'mouse' || e.button !== 0) return;
+  if (e.target.closest('input,select,textarea,button,a,label,summary,[contenteditable],[data-appt],[data-chip],.ec-menu-panel,.ec-preview-body,.ec-table td')) return;
+  pan = {x: e.clientX, y: e.clientY, l: vp.scrollLeft, t: vp.scrollTop, id: e.pointerId, moved: false};
+});
+document.addEventListener('pointermove', e => {
+  if (!pan || e.pointerId !== pan.id) return;
+  const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+  if (!pan.moved && Math.hypot(dx, dy) < 4) return;
+  if (!pan.moved) { pan.moved = true; root.classList.add('ec-panning'); getSelection()?.removeAllRanges(); }
+  vp.scrollLeft = pan.l - dx; vp.scrollTop = pan.t - dy;
+});
+document.addEventListener('pointerup', e => { if (pan && e.pointerId === pan.id) { if (pan.moved) suppressClick = Date.now(); pan = null; root.classList.remove('ec-panning'); } });
+vp.addEventListener('wheel', e => {
+  if (!e.ctrlKey && !e.metaKey) return;
+  e.preventDefault();
+  const r = vp.getBoundingClientRect();
+  zoomTo(view.zoom * Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0025)), {x: e.clientX - r.left, y: e.clientY - r.top});
+}, {passive: false});
+let gestureZoom = 1;
+vp.addEventListener('gesturestart', e => { e.preventDefault(); gestureZoom = view.zoom; });
+vp.addEventListener('gesturechange', e => { e.preventDefault(); const r = vp.getBoundingClientRect(); zoomTo(gestureZoom * e.scale, {x: e.clientX - r.left, y: e.clientY - r.top}); });
+let pinch = null;
+vp.addEventListener('touchstart', e => { if (e.touches.length === 2 && !drag) { const [a, b] = e.touches; pinch = {d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), z: view.zoom}; } }, {passive: true});
+vp.addEventListener('touchmove', e => {
+  if (!pinch || e.touches.length !== 2) return;
+  e.preventDefault();
+  const [a, b] = e.touches, r = vp.getBoundingClientRect();
+  zoomTo(pinch.z * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch.d, {x: (a.clientX + b.clientX) / 2 - r.left, y: (a.clientY + b.clientY) / 2 - r.top});
+}, {passive: false});
+vp.addEventListener('touchend', e => { if (e.touches.length < 2) pinch = null; });
+new ResizeObserver(() => applyZoom()).observe(stage);
+let navFrame = 0;
+vp.addEventListener('scroll', () => {
+  if (navFrame) return;
+  navFrame = requestAnimationFrame(() => {
+    navFrame = 0;
+    const v = vp.getBoundingClientRect(), cx = v.left + v.width / 2, cy = v.top + v.height / 3;
+    let best = null, bestD = Infinity;
+    for (const [name, el] of Object.entries(panes)) { const r = el.getBoundingClientRect(); const dx = Math.max(r.left - cx, 0, cx - r.right), dy = Math.max(r.top - cy, 0, cy - r.bottom); const dist = Math.hypot(dx, dy); if (dist < bestD) { bestD = dist; best = name; } }
+    $$('.ec-nav [data-go]').forEach(b => b.classList.toggle('ec-current', b.dataset.go === best));
+  });
+}, {passive: true});
+
+// ---------- Plein écran et clavier ----------
+const fsBtn = $('[data-action="fullscreen"]');
+fsBtn.hidden = !(document.fullscreenEnabled || document.webkitFullscreenEnabled) || window.top !== window;
+function toggleFullscreen() {
+  const el = document.documentElement;
+  if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  else (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el);
+}
+document.addEventListener('keydown', e => {
+  const mod = e.metaKey || e.ctrlKey, typing = e.target.closest?.('input,textarea,select,[contenteditable]');
+  if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); flushRich(); saveFile(e.shiftKey); return; }
+  if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); openFile(); return; }
+  if (mod && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+  if (mod && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); redo(); return; }
+  if (mod && (e.key === '=' || e.key === '+')) { e.preventDefault(); zoomTo(view.zoom * 1.2); return; }
+  if (mod && e.key === '-') { e.preventDefault(); zoomTo(view.zoom / 1.2); return; }
+  if (mod && e.key === '0') { e.preventDefault(); fitAll(); return; }
+  if (e.key === 'Escape' && drag) { endDrag(false); return; }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-appt]')) { e.preventDefault(); editAppointment(e.target.dataset.appt); }
+});
+window.addEventListener('beforeunload', e => { if (!storageOk && hasData() && savedSig !== sig()) { e.preventDefault(); e.returnValue = ''; } });
+navigator.storage?.persist?.().catch(() => {});
+if ('serviceWorker' in navigator && location.hostname.endsWith('github.io')) navigator.serviceWorker.register('sw.js?v=' + APP_VERSION).catch(() => {});
+
+// ---------- Démarrage ----------
+root.dataset.appVersion = APP_VERSION;
+render();
+requestAnimationFrame(() => { applyZoom(); home(false); });
+globalThis.__ec = {get S() { return S; }, M, render, view, goTo, home};
