@@ -56,8 +56,8 @@ body{background:#eceff2}
 .ec-world{position:relative;min-width:100%;min-height:100%}
 .ec-stage{position:absolute;left:0;top:0;transform-origin:0 0;display:grid;grid-template-columns:auto auto;grid-template-rows:auto auto;gap:56px;padding:120px 320px 420px 120px;align-items:start;width:max-content}
 .ec-pane{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:22px 24px 24px;box-shadow:0 1px 2px var(--shadow),0 10px 40px -18px var(--shadow);cursor:auto;min-width:640px}
-.ec-pane[data-pane="students"]{width:920px}
-.ec-pane[data-pane="messages"]{width:920px}
+.ec-pane[data-pane="students"]{width:1120px}
+.ec-pane[data-pane="messages"]{width:1120px}
 .ec-pane[data-pane="send"]{width:980px}
 .ec-pane-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px}
 .ec-pane-head h2{margin:0;font-size:22px;line-height:1.2;font-weight:600;letter-spacing:-.3px;display:flex;align-items:baseline;gap:8px}
@@ -91,7 +91,8 @@ body{background:#eceff2}
 .ec-students input:focus{outline:none;border-color:var(--blue);background:var(--paper);box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 18%,transparent)}
 .ec-students input.ec-name{font-weight:600}
 .ec-students input.ec-invalid{border-color:var(--bad);background:var(--bad-soft)}
-.ec-students td:nth-child(3),.ec-students td:nth-child(5){width:26%}
+.ec-students td:nth-child(3),.ec-students td:nth-child(5){width:22%}
+.ec-students input.ec-name{min-width:290px}
 .ec-students select{width:62px}
 .ec-appt-chip{border:0;background:var(--blue-soft);color:var(--blue);border-radius:999px;padding:3px 10px;font-size:12px;white-space:nowrap}
 .ec-appt-chip:hover{filter:brightness(.96)}

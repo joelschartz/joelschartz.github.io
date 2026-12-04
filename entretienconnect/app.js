@@ -1,7 +1,7 @@
 // EntretienConnect (web) · grande surface de travail : Élèves · Calendrier · Messages · Envoi.
-import * as M from './model.mjs?v=E1.3';
+import * as M from './model.mjs?v=E1.4';
 
-export const APP_VERSION = 'E1.3';
+export const APP_VERSION = 'E1.4';
 const root = document.getElementById('ec-app');
 const $ = (s, el = root) => el.querySelector(s);
 const $$ = (s, el = root) => [...el.querySelectorAll(s)];
