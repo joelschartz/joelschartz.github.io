@@ -261,3 +261,14 @@ body{background:#eceff2}
 .ec-code{display:inline-flex;align-items:center;gap:6px;margin:2px 0;border:1px solid var(--line);background:var(--soft);border-radius:6px;padding:2px 7px;font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace!important;cursor:pointer;max-width:100%;text-align:left;word-break:break-all}
 .ec-code svg{width:12px;height:12px;flex-shrink:0;color:var(--muted)}
 .ec-code:hover{border-color:var(--blue)}
+/* E1.2 · démonstration de la connexion Microsoft */
+.ec-ms{width:16px;height:16px;flex-shrink:0}
+.ec-ms-tile{background:var(--soft)!important}
+.ec-ms-button{gap:8px;background:var(--paper);font-weight:600}
+.ec-link{border:0;background:none;padding:0;color:var(--blue)!important;font-size:inherit;cursor:pointer}
+.ec-link:hover{text-decoration:underline}
+.ec-send-row.ec-just-sent{animation:ec-sent .5s ease}
+.ec-send-row.ec-just-sent .ec-check{animation:ec-pop .35s ease}
+@keyframes ec-sent{from{background:var(--good-soft)}}
+@keyframes ec-pop{50%{transform:scale(1.25)}}
+.ec-demo-pill{margin-left:8px;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--warn-soft);color:var(--warn);vertical-align:2px}
