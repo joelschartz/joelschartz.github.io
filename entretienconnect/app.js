@@ -1,7 +1,7 @@
 // EntretienConnect (web) · grande surface de travail : Élèves · Calendrier · Messages · Envoi.
-import * as M from './model.mjs?v=E1.4';
+import * as M from './model.mjs?v=E1.5';
 
-export const APP_VERSION = 'E1.4';
+export const APP_VERSION = 'E1.5';
 const root = document.getElementById('ec-app');
 const $ = (s, el = root) => el.querySelector(s);
 const $$ = (s, el = root) => [...el.querySelectorAll(s)];
@@ -12,15 +12,19 @@ const esc = M.escapeHtml;
 const TOUCH = Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches);
 // ?demo : présentation de la connexion Microsoft (simulée) avec une classe fictive, à part de la vraie session
 const DEMO = new URLSearchParams(location.search).has('demo');
-const STORE_KEY = DEMO ? 'entretienconnect-web-demo' : 'entretienconnect-web-session', UI_KEY = 'entretienconnect-web-ui';
+const STORE_KEY = DEMO ? 'entretienconnect-web-demo2' : 'entretienconnect-web-session', UI_KEY = 'entretienconnect-web-ui';
 const PPM = 2.2; // pixels par minute dans le calendrier
 
 // ---------- État ----------
 let S = loadSession() || M.emptySnapshot();
 if (DEMO && !S.students.length) S = demoSnapshot();
 let demoUser = null, demoBusy = false;
+// sélection pour l’envoi groupé : les messages pas encore envoyés sont cochés d’office
+const demoOff = new Set(), demoOn = new Set(), demoPreviewed = new Set();
+const demoPicked = (e, sent) => sent ? demoOn.has(e.id) : !demoOff.has(e.id);
 let undoStack = [], redoStack = [];
 const ui = Object.assign({kind: 'confirmation', lang: 'fr', channel: 'email', month: null}, readJson(UI_KEY) || {});
+if (DEMO) { if (ui.channel === 'eb') ui.channel = 'email'; if (ui.kind === 'eb') ui.kind = 'confirmation'; }
 const expanded = new Set();
 let fileHandle = null, savedSig = null, storageOk = true;
 let view = {zoom: 1};
@@ -447,13 +451,13 @@ function renderMessages() {
   const seg = (name, items, value) => `<div class="ec-seg" role="tablist">${items.map(([v, label]) => `<button type="button" role="tab" data-${name}="${v}" aria-selected="${v === value}">${label}</button>`).join('')}</div>`;
   panes.messages.innerHTML = paneHead('messages', 'Messages', null, 'Les modèles, remplis automatiquement pour chaque élève.', '')
     + `<div class="ec-msg-settings"><label>Trimestre <select data-msg-setting="trimester"><option value="1"${s.trimester === '1' ? ' selected' : ''}>1er trimestre</option><option value="2"${s.trimester === '2' ? ' selected' : ''}>2e trimestre</option><option value="3"${s.trimester === '3' ? ' selected' : ''}>3e trimestre</option></select></label><label>Rappel <select data-msg-setting="reminderDays">${[0, 1, 2, 3, 4, 5, 7].map(v => `<option value="${v}"${v === s.reminderDays ? ' selected' : ''}>${v === 0 ? 'le jour même' : v === 1 ? '1 jour avant' : v + ' jours avant'}</option>`).join('')}</select></label><label>à <select data-msg-setting="reminderTime">${timeOptions(6 * 60, 21 * 60, 15, M.parseTime(s.reminderTime, 15 * 60))}</select></label></div>`
-    + `<div class="ec-msg-tabs">${seg('kind', M.KINDS.map(x => [x, M.KIND_LABELS[x]]), k)}${seg('lang', M.LANGUAGES.map(x => [x, M.LANGUAGE_SHORT[x]]), l)}</div>`
+    + `<div class="ec-msg-tabs">${seg('kind', M.KINDS.filter(x => !DEMO || x !== 'eb').map(x => [x, M.KIND_LABELS[x]]), k)}${seg('lang', M.LANGUAGES.map(x => [x, M.LANGUAGE_SHORT[x]]), l)}</div>`
     + (k === 'eb' ? '<p class="ec-note">Ce texte est à copier dans e-Bichelchen : la version web ne peut pas s’y connecter elle-même.</p>' : '')
     + `<label class="ec-field">Objet<input data-template-subject data-focus="subject:${k}:${l}" value="${esc(t.subject)}" spellcheck="true"></label>`
     + `<div class="ec-editor">${toolbar('template')}<div class="ec-rich" contenteditable="true" data-rich="template" role="textbox" aria-multiline="true" aria-label="Texte du message" spellcheck="true">${M.htmlFromDelta(t.deltaJson, {wrap: false})}</div></div>`
     + `<div class="ec-placeholders"><span>Insérer :</span>${M.PLACEHOLDERS.map(([p, label]) => `<button type="button" data-insert="${p}" title="${esc(label)}">${p.slice(1, -1)}</button>`).join('')}</div>`
     + `<div class="ec-msg-foot"><button type="button" class="ec-button ec-quiet" data-action="reset-template"${isDefault ? ' disabled' : ''}>Rétablir le texte d’origine</button><span class="ec-muted">${M.KIND_LABELS[k]} · ${M.LANGUAGE_LABELS[l]}</span></div>`
-    + `<div class="ec-signature"><h3>Signature <small>ajoutée sous chaque e-mail</small></h3><p class="ec-muted">« [FORMULE] » devient « Bien cordialement, », « Mit freundlichen Grüßen, »… selon la langue du contact.</p><div class="ec-editor">${toolbar('signature')}<div class="ec-rich ec-rich-small" contenteditable="true" data-rich="signature" role="textbox" aria-multiline="true" aria-label="Signature" spellcheck="false">${M.htmlFromDelta(s.signatureDeltaJson, {wrap: false})}</div></div><div class="ec-logo-row">${s.logoDataUrl ? `<img src="${esc(s.logoDataUrl)}" alt="Logo" class="ec-logo-preview"><label class="ec-check-label"><input type="checkbox" data-msg-setting="useLogo"${s.useLogo ? ' checked' : ''}> Logo sous la signature</label><button type="button" class="ec-button ec-quiet" data-action="remove-logo">Retirer</button>` : '<button type="button" class="ec-button" data-action="logo">Ajouter un logo…</button>'}<span class="ec-muted">Le logo n’apparaît qu’avec « Copier » (Outlook n’accepte pas d’image dans un lien).</span></div></div>`;
+    + `<div class="ec-signature"><h3>Signature <small>ajoutée sous chaque e-mail</small></h3><p class="ec-muted">« [FORMULE] » devient « Bien cordialement, », « Mit freundlichen Grüßen, »… selon la langue du contact.</p><div class="ec-editor">${toolbar('signature')}<div class="ec-rich ec-rich-small" contenteditable="true" data-rich="signature" role="textbox" aria-multiline="true" aria-label="Signature" spellcheck="false">${M.htmlFromDelta(s.signatureDeltaJson, {wrap: false})}</div></div><div class="ec-logo-row">${s.logoDataUrl ? `<img src="${esc(s.logoDataUrl)}" alt="Logo" class="ec-logo-preview"><label class="ec-check-label"><input type="checkbox" data-msg-setting="useLogo"${s.useLogo ? ' checked' : ''}> Logo sous la signature</label><button type="button" class="ec-button ec-quiet" data-action="remove-logo">Retirer</button>` : '<button type="button" class="ec-button" data-action="logo">Ajouter un logo…</button>'}<span class="ec-muted">${DEMO ? 'Le logo apparaît sous la signature de chaque e-mail.' : 'Le logo n’apparaît qu’avec « Copier » (Outlook n’accepte pas d’image dans un lien).'}</span></div></div>`;
 }
 let richTimer = 0, subjectTimer = 0;
 function commitRich(el) {
@@ -512,7 +516,7 @@ panes.messages.addEventListener('focusin', e => { if (e.target.matches('[data-te
 function flushRich() { const el = $('[data-rich]:focus', panes.messages) || (lastRich?.isConnected ? lastRich : null); if (el) commitRich(el); }
 
 // ---------- 4 · Envoi ----------
-const CHANNELS = [['email', 'Confirmations'], ['reminder', 'Rappels'], ['eb', 'e-Bichelchen']];
+const CHANNELS = [['email', 'Confirmations'], ['reminder', 'Rappels'], ['eb', 'e-Bichelchen']].filter(([c]) => !DEMO || c !== 'eb');
 function renderSend() {
   const ch = ui.channel, now = new Date();
   const entries = M.sendEntries(S, ch, now);
@@ -524,24 +528,25 @@ function renderSend() {
   if (ch !== 'eb') {
     const noMail = S.students.filter(s => M.appointmentFor(S, s.id) && !s.email1.trim() && !s.email2.trim());
     if (noMail.length) notes.push(`<p class="ec-note ec-warn">Sans adresse e-mail : ${noMail.slice(0, 4).map(s => esc(s.name)).join(', ')}${noMail.length > 4 ? '…' : ''}.</p>`);
-    if (DEMO) notes.push('<p class="ec-note"><strong>Démonstration</strong> · Connectez-vous une fois avec Microsoft, puis envoyez tout d’un clic ou élève par élève. La connexion et l’envoi sont simulés : aucun e-mail ne part, la classe est fictive.</p>');
+    if (DEMO) notes.push('<p class="ec-note"><strong>Démonstration</strong> · Connectez-vous une fois avec Microsoft, décochez les contacts à ne pas écrire, puis envoyez toute la sélection d’un clic. La connexion et l’envoi sont simulés : aucun e-mail ne part, la classe est fictive.</p>');
     else notes.push(S.settings.mailClient === 'outlook'
       ? `<p class="ec-note">« Ouvrir » prépare le message dans Outlook sur le web (connecté avec votre compte education.lu) ; il ne reste qu’à cliquer sur Envoyer. Outlook reçoit le texte sans mise en forme : pour la garder, utilisez « Copier » et collez dans le message.${ch === 'reminder' ? '<br><strong>Rappels :</strong> dans Outlook, ouvrez le menu à côté de « Envoyer », choisissez « Planifier l’envoi » et indiquez le moment affiché pour chaque élève.' : ''}</p>`
       : `<p class="ec-note">« Ouvrir » prépare le message dans votre application de messagerie.${ch === 'reminder' ? ' Pour les rappels, programmez l’envoi au moment indiqué.' : ''}</p>`);
   } else notes.push('<p class="ec-note">« Copier » met l’objet et le texte dans le presse-papiers ; collez-les dans e-Bichelchen.</p>');
+  if (DEMO && entries.length && !demoPreviewed.has(ch)) { demoPreviewed.add(ch); expanded.add(entries[0].id); }
   const rows = entries.map(e => {
     const sent = M.isSent(S, e), open = expanded.has(e.id);
     const due = ch === 'reminder' ? M.reminderDueAt(e.appointment, S.settings) : null;
     const late = due && due < now;
     const msg = open ? M.renderMessage(S, {kind: e.kind, student: e.student, appointment: e.appointment, language: e.language}) : null;
-    return `<div class="ec-send-row${sent ? ' ec-is-sent' : ''}" data-entry="${esc(e.id)}"><button type="button" class="ec-check" data-toggle-sent aria-pressed="${sent}" title="${sent ? 'Marqué comme envoyé · cliquer pour annuler' : 'Marquer comme envoyé'}" aria-label="Envoyé">${icon('check')}</button><div class="ec-who"><strong>${esc(e.student.name)}</strong><small>${esc(e.contactLabel)}${e.recipients[0] ? ' · ' + esc(e.recipients[0]) : ''}</small></div><span class="ec-lang">${M.LANGUAGE_SHORT[e.language]}</span><div class="ec-when"><span>${esc(M.formatDateShort(e.appointment.date))} · ${M.formatTime(e.appointment.startMinutes)}</span>${due ? `<small class="${late ? 'ec-late' : ''}">${icon('clock')}${late ? 'moment dépassé : ' : 'envoi '}${esc(M.formatDateTimeFr(due))}</small>` : ''}</div><div class="ec-row-actions"><button type="button" class="ec-button ec-quiet" data-preview aria-expanded="${open}">${icon('eye')}Aperçu</button>${DEMO && ch !== 'eb' ? `<button type="button" class="ec-button ${sent ? '' : 'ec-primary'}" data-demo-one>${icon('send')}${sent ? 'Renvoyer' : ch === 'reminder' ? 'Programmer' : 'Envoyer'}</button>` : `<button type="button" class="ec-button" data-copy>${icon('copy')}Copier</button>`}${ch !== 'eb' && !DEMO ? `<button type="button" class="ec-button ${sent ? '' : 'ec-primary'}" data-open-mail${e.recipients.every(M.validEmail) ? '' : ' disabled title="Adresse e-mail invalide"'}>${icon('send')}Ouvrir</button>` : ''}</div></div>${open ? `<div class="ec-preview" data-preview-of="${esc(e.id)}"><div class="ec-preview-subject"><span>Objet</span><strong>${esc(msg.subject)}</strong></div><div class="ec-preview-body">${msg.html}</div><div class="ec-preview-actions">${msg.overridden ? '<span class="ec-tag">texte modifié pour cet élève</span><button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : ''}<button type="button" class="ec-button ec-quiet" data-edit-override>${icon('pencil')}Modifier pour cet élève</button></div></div>` : ''}`;
+    return `<div class="ec-send-row${sent ? ' ec-is-sent' : ''}" data-entry="${esc(e.id)}">${DEMO ? `<label class="ec-pick" title="Inclure dans l’envoi"><input type="checkbox" data-demo-pick${demoPicked(e, sent) ? ' checked' : ''}${demoBusy ? ' disabled' : ''}></label>` : `<button type="button" class="ec-check" data-toggle-sent aria-pressed="${sent}" title="${sent ? 'Marqué comme envoyé · cliquer pour annuler' : 'Marquer comme envoyé'}" aria-label="Envoyé">${icon('check')}</button>`}<div class="ec-who"><strong>${esc(e.student.name)}</strong><small>${esc(e.contactLabel)}${e.recipients[0] ? ' · ' + esc(e.recipients[0]) : ''}</small></div><span class="ec-lang">${M.LANGUAGE_SHORT[e.language]}</span><div class="ec-when"><span>${esc(M.formatDateShort(e.appointment.date))} · ${M.formatTime(e.appointment.startMinutes)}</span>${due ? `<small class="${late ? 'ec-late' : ''}">${icon('clock')}${late ? 'moment dépassé : ' : 'envoi '}${esc(M.formatDateTimeFr(due))}</small>` : ''}</div><div class="ec-row-actions"><button type="button" class="ec-button ec-quiet" data-preview aria-expanded="${open}">${icon('eye')}Aperçu</button>${DEMO && ch !== 'eb' ? (sent ? `<span class="ec-sent-tag">${icon('check')}${ch === 'reminder' ? 'Programmé' : 'Envoyé'}</span>` : '') : `<button type="button" class="ec-button" data-copy>${icon('copy')}Copier</button>`}${ch !== 'eb' && !DEMO ? `<button type="button" class="ec-button ${sent ? '' : 'ec-primary'}" data-open-mail${e.recipients.every(M.validEmail) ? '' : ' disabled title="Adresse e-mail invalide"'}>${icon('send')}Ouvrir</button>` : ''}</div></div>${open ? `<div class="ec-preview" data-preview-of="${esc(e.id)}"><div class="ec-preview-subject"><span>Objet</span><strong>${esc(msg.subject)}</strong></div><div class="ec-preview-body">${msg.html}</div><div class="ec-preview-actions">${msg.overridden ? '<span class="ec-tag">texte modifié pour cet élève</span><button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : ''}<button type="button" class="ec-button ec-quiet" data-edit-override>${icon('pencil')}Modifier pour cet élève</button></div></div>` : ''}`;
   }).join('');
   const actions = DEMO ? '' : `<label class="ec-inline">Messagerie <select data-mail-client><option value="outlook"${S.settings.mailClient !== 'mailto' ? ' selected' : ''}>Outlook sur le web</option><option value="mailto"${S.settings.mailClient === 'mailto' ? ' selected' : ''}>Application de messagerie</option></select></label>`;
   const [done, total] = counts[ch];
   const pending = ch === 'eb' ? 0 : M.batchEntries(S, ch, now).length;
-  const batch = ch === 'eb' || !entries.length ? '' : DEMO ? demoCard(ch, pending) : `<div class="ec-batch"><span class="ec-batch-icon">${icon('send')}</span><div><strong>Tout envoyer d’un coup</strong><small>${pending ? `${pending} message${pending > 1 ? 's' : ''} pas encore envoyé${pending > 1 ? 's' : ''} · avec Power Automate${ch === 'reminder' ? ', chacun au moment prévu' : ''}` : 'Tous les messages sont envoyés.'}</small></div><button type="button" class="ec-button ec-primary" data-batch${pending ? '' : ' disabled'}>Envoyer ${pending || ''}</button></div>`;
+  const batch = ch === 'eb' || !entries.length ? '' : DEMO ? demoCard(ch, entries.filter(e => demoPicked(e, M.isSent(S, e))).length) : `<div class="ec-batch"><span class="ec-batch-icon">${icon('send')}</span><div><strong>Tout envoyer d’un coup</strong><small>${pending ? `${pending} message${pending > 1 ? 's' : ''} pas encore envoyé${pending > 1 ? 's' : ''} · avec Power Automate${ch === 'reminder' ? ', chacun au moment prévu' : ''}` : 'Tous les messages sont envoyés.'}</small></div><button type="button" class="ec-button ec-primary" data-batch${pending ? '' : ' disabled'}>Envoyer ${pending || ''}</button></div>`;
   panes.send.innerHTML = paneHead('send', 'Envoi', null, total ? `${done} sur ${total} envoyé${done > 1 ? 's' : ''}` : 'Les messages prêts à partir.', actions) + tabs + batch + notes.join('')
-    + (entries.length ? `<div class="ec-send-list">${rows}</div>` : `<div class="ec-empty ec-empty-small"><p>${S.appointments.length ? (ch === 'eb' ? 'Aucun rendez-vous à venir.' : 'Aucun rendez-vous à venir avec une adresse e-mail.') : 'Placez d’abord les rendez-vous dans le calendrier.'}</p></div>`);
+    + (entries.length ? `${DEMO ? demoPickAll(entries) : ''}<div class="ec-send-list">${rows}</div>` : `<div class="ec-empty ec-empty-small"><p>${S.appointments.length ? (ch === 'eb' ? 'Aucun rendez-vous à venir.' : 'Aucun rendez-vous à venir avec une adresse e-mail.') : 'Placez d’abord les rendez-vous dans le calendrier.'}</p></div>`);
 }
 function entryById(id) { for (const [c] of CHANNELS) { const e = M.sendEntries(S, c, new Date()).find(x => x.id === id); if (e) return e; } return null; }
 async function copyMessage(e) {
@@ -564,41 +569,35 @@ function openMail(e) {
   }
 }
 // ---------- Démonstration : connexion Microsoft simulée ----------
+if (DEMO && !S.settings.logoDataUrl) fetch('assets/schullogo.png').then(r => r.ok ? r.blob() : null).then(blob => blob && new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(blob); })).then(url => { if (url) { S.settings.logoDataUrl = url; S.settings.useLogo = true; persist(); render(); } }).catch(() => {});
 if (DEMO) $('.ec-document-title')?.insertAdjacentHTML('beforeend', '<span class="ec-demo-pill">Démo</span>');
 const MS_LOGO = '<svg viewBox="0 0 20 20" aria-hidden="true" class="ec-ms"><rect x="1" y="1" width="8.5" height="8.5" fill="#f25022"/><rect x="10.5" y="1" width="8.5" height="8.5" fill="#7fba00"/><rect x="1" y="10.5" width="8.5" height="8.5" fill="#00a4ef"/><rect x="10.5" y="10.5" width="8.5" height="8.5" fill="#ffb900"/></svg>';
 function demoCard(ch, pending) {
-  const what = ch === 'reminder' ? `${pending} rappel${pending > 1 ? 's' : ''} à programmer · chacun part au moment prévu` : `${pending} message${pending > 1 ? 's' : ''} pas encore envoyé${pending > 1 ? 's' : ''}`;
+  const what = pending ? `${pending} sélectionné${pending > 1 ? 's' : ''}${ch === 'reminder' ? ' · chaque rappel part au moment prévu' : ''}` : 'Aucun message sélectionné';
   if (!demoUser) return `<div class="ec-batch"><span class="ec-batch-icon ec-ms-tile">${MS_LOGO}</span><div><strong>${demoBusy ? 'Connexion à Microsoft…' : 'Connectez-vous une seule fois'}</strong><small>Avec votre compte education.lu, puis tout part d’un clic.</small></div><button type="button" class="ec-button ec-ms-button" data-demo-login${demoBusy ? ' disabled' : ''}>${MS_LOGO}Se connecter avec Microsoft</button></div>`;
-  return `<div class="ec-batch"><span class="ec-batch-icon ec-ms-tile">${MS_LOGO}</span><div><strong>${esc(demoUser)}</strong><small>${pending ? what : 'Tous les messages sont envoyés.'} · <button type="button" class="ec-link" data-demo-logout>Se déconnecter</button></small></div><button type="button" class="ec-button ec-primary" data-batch${pending && !demoBusy ? '' : ' disabled'}>${icon('send')}${ch === 'reminder' ? 'Programmer' : 'Envoyer'} ${pending || ''}</button></div>`;
+  return `<div class="ec-batch"><span class="ec-batch-icon ec-ms-tile">${MS_LOGO}</span><div><strong>${esc(demoUser)}</strong><small>${what} · <button type="button" class="ec-link" data-demo-logout>Se déconnecter</button></small></div><button type="button" class="ec-button ec-primary" data-batch${pending && !demoBusy ? '' : ' disabled'}>${icon('send')}${ch === 'reminder' ? 'Programmer' : 'Envoyer'} ${pending || ''}</button></div>`;
+}
+function demoPickAll(entries) {
+  const picked = entries.filter(e => demoPicked(e, M.isSent(S, e))).length, all = picked === entries.length;
+  return `<div class="ec-pick-all"><label class="ec-check-label"><input type="checkbox" data-demo-all${all ? ' checked' : ''}${demoBusy ? ' disabled' : ''}> Tout sélectionner</label><small>${picked} sur ${entries.length} · décochez les contacts à ne pas écrire</small></div>`;
 }
 function demoLogin() {
   demoBusy = true; renderSend();
   setTimeout(() => { demoBusy = false; demoUser = 'prenom.nom@education.lu'; renderSend(); notice('Connecté avec Microsoft : la connexion reste active.'); }, 1100);
 }
-function demoSendOne(e) {
-  if (!demoUser) {
-    notice('Connectez-vous d’abord avec Microsoft (en haut de la liste).');
-    const card = panes.send.querySelector('.ec-batch'); card?.scrollIntoView({block: 'nearest', behavior: 'smooth'}); card?.classList.remove('ec-attention'); void card?.offsetWidth; card?.classList.add('ec-attention');
-    return;
-  }
-  const reminder = e.channel === 'reminder';
-  const to = e.recipients.join(', ');
-  if (M.isSent(S, e)) { notice(`Message renvoyé à ${to}.`); return; }
-  mutation(s => { const fresh = entryById(e.id); if (fresh) M.setSent(s, fresh, true); }, reminder ? `Rappel programmé pour ${to}.` : `Message envoyé à ${to}.`);
-  panes.send.querySelector(`[data-entry="${CSS.escape(e.id)}"]`)?.classList.add('ec-just-sent');
-}
 function demoSend(ch) {
-  const list = M.batchEntries(S, ch, new Date()); if (!list.length || demoBusy) return;
+  const list = M.sendEntries(S, ch, new Date()).filter(e => demoPicked(e, M.isSent(S, e))); if (!list.length || demoBusy) return;
   demoBusy = true;
   const n = list.length, step = Math.max(45, Math.min(160, 5000 / n));
   const btn = $('[data-batch]', panes.send); if (btn) btn.disabled = true;
   list.forEach((e, i) => setTimeout(() => {
     const row = panes.send.querySelector(`[data-entry="${CSS.escape(e.id)}"]`);
-    if (row) { row.classList.add('ec-is-sent', 'ec-just-sent'); row.querySelector('[data-toggle-sent]')?.setAttribute('aria-pressed', 'true'); if (i % 4 === 0) row.scrollIntoView({block: 'nearest', behavior: 'smooth'}); }
+    if (row) { row.classList.add('ec-is-sent', 'ec-just-sent'); const box = row.querySelector('[data-demo-pick]'); if (box) box.checked = false; if (i % 4 === 0) row.scrollIntoView({block: 'nearest', behavior: 'smooth'}); }
     if (btn) btn.innerHTML = `${icon('send')}${i + 1} / ${n}`;
   }, (i + 1) * step));
   setTimeout(() => {
     demoBusy = false;
+    for (const e of list) demoOn.delete(e.id);
     const plural = n > 1 ? 's' : '';
     mutation(s => { for (const e of list) { const fresh = entryById(e.id); if (fresh) M.setSent(s, fresh, true); } },
       ch === 'reminder' ? `${n} rappel${plural} programmé${plural} : ils partiront automatiquement.` : `${n} message${plural} envoyé${plural} depuis ${demoUser}.`);
@@ -673,12 +672,14 @@ panes.send.addEventListener('click', e => {
   if (b.hasAttribute('data-toggle-sent')) { const v = !M.isSent(S, entry); mutation(s => { const fresh = entryById(id); if (fresh) M.setSent(s, fresh, v); }); return; }
   if (b.hasAttribute('data-preview')) { if (expanded.has(id)) expanded.delete(id); else expanded.add(id); renderSend(); return; }
   if (b.hasAttribute('data-copy')) { copyMessage(entry); return; }
-  if (b.hasAttribute('data-demo-one')) { demoSendOne(entry); return; }
   if (b.hasAttribute('data-open-mail')) { openMail(entry); return; }
   if (b.hasAttribute('data-edit-override')) { editOverride(entry); return; }
   if (b.hasAttribute('data-reset-override')) { const key = M.overrideKey(entry.channel, entry.student.id, entry.appointment.id, entry.language); mutation(s => { delete s.messageOverrides[key]; }, 'Le modèle s’applique de nouveau.'); }
 });
-panes.send.addEventListener('change', e => { if (e.target.matches('[data-mail-client]')) mutation(s => { s.settings.mailClient = e.target.value === 'mailto' ? 'mailto' : 'outlook'; }); });
+panes.send.addEventListener('change', e => {
+  if (e.target.matches('[data-demo-pick]')) { const entry = entryById(e.target.closest('[data-entry]').dataset.entry); if (!entry) return; const sent = M.isSent(S, entry); if (sent) { if (e.target.checked) demoOn.add(entry.id); else demoOn.delete(entry.id); } else if (e.target.checked) demoOff.delete(entry.id); else demoOff.add(entry.id); renderSend(); return; }
+  if (e.target.matches('[data-demo-all]')) { for (const entry of M.sendEntries(S, ui.channel, new Date())) { const sent = M.isSent(S, entry); if (e.target.checked) { demoOff.delete(entry.id); if (sent) demoOn.add(entry.id); } else { demoOn.delete(entry.id); if (!sent) demoOff.add(entry.id); } } renderSend(); return; }
+  if (e.target.matches('[data-mail-client]')) mutation(s => { s.settings.mailClient = e.target.value === 'mailto' ? 'mailto' : 'outlook'; }); });
 
 // ---------- Clics communs ----------
 root.addEventListener('click', async e => {
