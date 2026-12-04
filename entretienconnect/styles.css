@@ -282,3 +282,12 @@ body{background:#eceff2}
 .ec-pick-all small{color:var(--muted);font-size:12.5px}
 .ec-sent-tag{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;color:var(--good);padding:0 6px}
 .ec-sent-tag svg{width:14px;height:14px;stroke-width:2.4}
+.ec-welcome{font-size:14px;line-height:1.55}
+.ec-welcome>p{margin:0 0 14px}
+.ec-compare{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 0 14px}
+.ec-compare>div{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--soft)}
+.ec-compare h3{margin:0 0 6px;font-size:13.5px}
+.ec-compare p{margin:0;font-size:13.5px}
+.ec-compare .ec-compare-yes{background:var(--blue-soft);border-color:color-mix(in srgb,var(--blue) 35%,transparent)}
+.ec-compare .ec-compare-yes h3{color:var(--blue)}
+@media(max-width:640px){.ec-compare{grid-template-columns:1fr}}

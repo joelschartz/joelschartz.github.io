@@ -1,7 +1,7 @@
 // EntretienConnect (web) · grande surface de travail : Élèves · Calendrier · Messages · Envoi.
-import * as M from './model.mjs?v=E1.5';
+import * as M from './model.mjs?v=E1.6';
 
-export const APP_VERSION = 'E1.5';
+export const APP_VERSION = 'E1.6';
 const root = document.getElementById('ec-app');
 const $ = (s, el = root) => el.querySelector(s);
 const $$ = (s, el = root) => [...el.querySelectorAll(s)];
@@ -12,7 +12,7 @@ const esc = M.escapeHtml;
 const TOUCH = Boolean(globalThis.matchMedia?.('(pointer: coarse)')?.matches);
 // ?demo : présentation de la connexion Microsoft (simulée) avec une classe fictive, à part de la vraie session
 const DEMO = new URLSearchParams(location.search).has('demo');
-const STORE_KEY = DEMO ? 'entretienconnect-web-demo2' : 'entretienconnect-web-session', UI_KEY = 'entretienconnect-web-ui';
+const STORE_KEY = DEMO ? 'entretienconnect-web-demo3' : 'entretienconnect-web-session', UI_KEY = 'entretienconnect-web-ui';
 const PPM = 2.2; // pixels par minute dans le calendrier
 
 // ---------- État ----------
@@ -33,10 +33,11 @@ function demoSnapshot() {
   const s = M.emptySnapshot();
   const names = [['Emma Rossi', 'fr', 'de'], ['Ben Müller', 'de', 'fr'], ['Chloé Martins', 'fr', 'fr'], ['David Weber', 'lb', 'de'], ['Eva Schmit', 'lb', ''], ['Felix Hoffmann', 'de', 'de'], ['Gabriel Lopes', 'fr', 'fr'], ['Hanna Kieffer', 'lb', 'lb'], ['Iris Thill', 'en', 'fr'], ['Jonas Wagner', 'de', ''], ['Lara Ferreira', 'fr', 'fr'], ['Mia Reuter', 'lb', 'de']];
   s.students = names.map(([name, l1, l2], i) => { const key = M.fold(name.split(' ')[0]).toLowerCase(); return {id: M.newId('student'), name, email1: `${key}.parent1@example.lu`, email2: l2 ? `${key}.parent2@example.lu` : '', lang1: l1, lang2: l2 || l1, ebId: ''}; });
-  const d = new Date(); d.setDate(d.getDate() + 10);
-  const dates = [];
-  while (dates.length < 2) { if (d.getDay() % 6) dates.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`); d.setDate(d.getDate() + 1); }
-  s.selectedDates = dates;
+  // lundi, mardi et jeudi de la semaine qui commence dans au moins sept jours
+  const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + 7 + (8 - d.getDay()) % 7);
+  const iso = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+  s.selectedDates = [0, 1, 3].map(k => { const x = new Date(d); x.setDate(d.getDate() + k); return iso(x); });
+  s.settings.endMinutes = 16 * 60; // cinq rendez-vous par jour : les trois jours sont utilisés
   M.autoPlace(s);
   return s;
 }
@@ -528,7 +529,7 @@ function renderSend() {
   if (ch !== 'eb') {
     const noMail = S.students.filter(s => M.appointmentFor(S, s.id) && !s.email1.trim() && !s.email2.trim());
     if (noMail.length) notes.push(`<p class="ec-note ec-warn">Sans adresse e-mail : ${noMail.slice(0, 4).map(s => esc(s.name)).join(', ')}${noMail.length > 4 ? '…' : ''}.</p>`);
-    if (DEMO) notes.push('<p class="ec-note"><strong>Démonstration</strong> · Connectez-vous une fois avec Microsoft, décochez les contacts à ne pas écrire, puis envoyez toute la sélection d’un clic. La connexion et l’envoi sont simulés : aucun e-mail ne part, la classe est fictive.</p>');
+    if (DEMO) notes.push('<p class="ec-note"><strong>Démonstration</strong> · La connexion et l’envoi sont simulés : aucun e-mail ne part, la classe est fictive.</p>');
     else notes.push(S.settings.mailClient === 'outlook'
       ? `<p class="ec-note">« Ouvrir » prépare le message dans Outlook sur le web (connecté avec votre compte education.lu) ; il ne reste qu’à cliquer sur Envoyer. Outlook reçoit le texte sans mise en forme : pour la garder, utilisez « Copier » et collez dans le message.${ch === 'reminder' ? '<br><strong>Rappels :</strong> dans Outlook, ouvrez le menu à côté de « Envoyer », choisissez « Planifier l’envoi » et indiquez le moment affiché pour chaque élève.' : ''}</p>`
       : `<p class="ec-note">« Ouvrir » prépare le message dans votre application de messagerie.${ch === 'reminder' ? ' Pour les rappels, programmez l’envoi au moment indiqué.' : ''}</p>`);
@@ -574,12 +575,21 @@ if (DEMO) $('.ec-document-title')?.insertAdjacentHTML('beforeend', '<span class=
 const MS_LOGO = '<svg viewBox="0 0 20 20" aria-hidden="true" class="ec-ms"><rect x="1" y="1" width="8.5" height="8.5" fill="#f25022"/><rect x="10.5" y="1" width="8.5" height="8.5" fill="#7fba00"/><rect x="1" y="10.5" width="8.5" height="8.5" fill="#00a4ef"/><rect x="10.5" y="10.5" width="8.5" height="8.5" fill="#ffb900"/></svg>';
 function demoCard(ch, pending) {
   const what = pending ? `${pending} sélectionné${pending > 1 ? 's' : ''}${ch === 'reminder' ? ' · chaque rappel part au moment prévu' : ''}` : 'Aucun message sélectionné';
-  if (!demoUser) return `<div class="ec-batch"><span class="ec-batch-icon ec-ms-tile">${MS_LOGO}</span><div><strong>${demoBusy ? 'Connexion à Microsoft…' : 'Connectez-vous une seule fois'}</strong><small>Avec votre compte education.lu, puis tout part d’un clic.</small></div><button type="button" class="ec-button ec-ms-button" data-demo-login${demoBusy ? ' disabled' : ''}>${MS_LOGO}Se connecter avec Microsoft</button></div>`;
+  if (!demoUser) return `<div class="ec-batch"><span class="ec-batch-icon ec-ms-tile">${MS_LOGO}</span><div><strong>${demoBusy ? 'Connexion à Microsoft…' : 'Envoi direct depuis votre boîte education.lu'}</strong><small>C’est ce que permet l’autorisation demandée : une seule connexion, puis toute la sélection part d’un clic.</small></div><button type="button" class="ec-button ec-ms-button" data-demo-login${demoBusy ? ' disabled' : ''}>${MS_LOGO}Se connecter avec Microsoft</button></div>`;
   return `<div class="ec-batch"><span class="ec-batch-icon ec-ms-tile">${MS_LOGO}</span><div><strong>${esc(demoUser)}</strong><small>${what} · <button type="button" class="ec-link" data-demo-logout>Se déconnecter</button></small></div><button type="button" class="ec-button ec-primary" data-batch${pending && !demoBusy ? '' : ' disabled'}>${icon('send')}${ch === 'reminder' ? 'Programmer' : 'Envoyer'} ${pending || ''}</button></div>`;
 }
 function demoPickAll(entries) {
   const picked = entries.filter(e => demoPicked(e, M.isSent(S, e))).length, all = picked === entries.length;
   return `<div class="ec-pick-all"><label class="ec-check-label"><input type="checkbox" data-demo-all${all ? ' checked' : ''}${demoBusy ? ' disabled' : ''}> Tout sélectionner</label><small>${picked} sur ${entries.length} · décochez les contacts à ne pas écrire</small></div>`;
+}
+async function demoWelcome() {
+  const res = await ask({wide: true, title: 'EntretienConnect · démonstration', body: `<div class="ec-welcome">
+<p>Cette page montre ce que permettrait l’enregistrement de l’application dans Microsoft 365 education.lu.</p>
+<div class="ec-compare"><div><h3>Aujourd’hui, sans autorisation</h3><p>Chaque e-mail doit être ouvert dans Outlook et envoyé à la main, <strong>un par parent</strong> : souvent 40 à 70 e-mails par classe, confirmations puis rappels.</p></div>
+<div class="ec-compare-yes"><h3>Avec l’autorisation</h3><p>L’enseignant se connecte <strong>une seule fois</strong> avec son compte education.lu. Toutes les confirmations partent d’un clic depuis sa propre boîte, les rappels au moment prévu.</p></div></div>
+<p class="ec-muted">Autorisations demandées, déléguées uniquement : <strong>User.Read</strong> (nom de l’enseignant connecté), <strong>Mail.Send</strong> (envoyer depuis sa propre boîte), <strong>offline_access</strong> (rester connecté). Aucun serveur, aucun accès à d’autres boîtes. Ici, la connexion et l’envoi sont simulés et la classe est fictive.</p></div>`,
+    actions: [{label: 'Parcourir l’application', value: false}, {label: 'Voir l’envoi', value: true, kind: 'primary'}]});
+  if (res) goTo('send');
 }
 function demoLogin() {
   demoBusy = true; renderSend();
@@ -909,4 +919,5 @@ if ('serviceWorker' in navigator && location.hostname.endsWith('github.io')) nav
 root.dataset.appVersion = APP_VERSION;
 render();
 requestAnimationFrame(() => { applyZoom(); home(false); });
+if (DEMO) setTimeout(demoWelcome, 350);
 globalThis.__ec = {get S() { return S; }, M, render, view, goTo, home};
