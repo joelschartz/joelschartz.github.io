@@ -1,7 +1,7 @@
 // EntretienConnect (web) · grande surface de travail : Élèves · Calendrier · Messages · Envoi.
-import * as M from './model.mjs?v=E1.2';
+import * as M from './model.mjs?v=E1.3';
 
-export const APP_VERSION = 'E1.2';
+export const APP_VERSION = 'E1.3';
 const root = document.getElementById('ec-app');
 const $ = (s, el = root) => el.querySelector(s);
 const $$ = (s, el = root) => [...el.querySelectorAll(s)];
@@ -524,7 +524,7 @@ function renderSend() {
   if (ch !== 'eb') {
     const noMail = S.students.filter(s => M.appointmentFor(S, s.id) && !s.email1.trim() && !s.email2.trim());
     if (noMail.length) notes.push(`<p class="ec-note ec-warn">Sans adresse e-mail : ${noMail.slice(0, 4).map(s => esc(s.name)).join(', ')}${noMail.length > 4 ? '…' : ''}.</p>`);
-    if (DEMO) notes.push('<p class="ec-note">Mode démonstration : la connexion Microsoft et l’envoi sont simulés, aucun e-mail ne part. La classe est fictive.</p>');
+    if (DEMO) notes.push('<p class="ec-note"><strong>Démonstration</strong> · Connectez-vous une fois avec Microsoft, puis envoyez tout d’un clic ou élève par élève. La connexion et l’envoi sont simulés : aucun e-mail ne part, la classe est fictive.</p>');
     else notes.push(S.settings.mailClient === 'outlook'
       ? `<p class="ec-note">« Ouvrir » prépare le message dans Outlook sur le web (connecté avec votre compte education.lu) ; il ne reste qu’à cliquer sur Envoyer. Outlook reçoit le texte sans mise en forme : pour la garder, utilisez « Copier » et collez dans le message.${ch === 'reminder' ? '<br><strong>Rappels :</strong> dans Outlook, ouvrez le menu à côté de « Envoyer », choisissez « Planifier l’envoi » et indiquez le moment affiché pour chaque élève.' : ''}</p>`
       : `<p class="ec-note">« Ouvrir » prépare le message dans votre application de messagerie.${ch === 'reminder' ? ' Pour les rappels, programmez l’envoi au moment indiqué.' : ''}</p>`);
@@ -534,9 +534,9 @@ function renderSend() {
     const due = ch === 'reminder' ? M.reminderDueAt(e.appointment, S.settings) : null;
     const late = due && due < now;
     const msg = open ? M.renderMessage(S, {kind: e.kind, student: e.student, appointment: e.appointment, language: e.language}) : null;
-    return `<div class="ec-send-row${sent ? ' ec-is-sent' : ''}" data-entry="${esc(e.id)}"><button type="button" class="ec-check" data-toggle-sent aria-pressed="${sent}" title="${sent ? 'Marqué comme envoyé · cliquer pour annuler' : 'Marquer comme envoyé'}" aria-label="Envoyé">${icon('check')}</button><div class="ec-who"><strong>${esc(e.student.name)}</strong><small>${esc(e.contactLabel)}${e.recipients[0] ? ' · ' + esc(e.recipients[0]) : ''}</small></div><span class="ec-lang">${M.LANGUAGE_SHORT[e.language]}</span><div class="ec-when"><span>${esc(M.formatDateShort(e.appointment.date))} · ${M.formatTime(e.appointment.startMinutes)}</span>${due ? `<small class="${late ? 'ec-late' : ''}">${icon('clock')}${late ? 'moment dépassé : ' : 'envoi '}${esc(M.formatDateTimeFr(due))}</small>` : ''}</div><div class="ec-row-actions"><button type="button" class="ec-button ec-quiet" data-preview aria-expanded="${open}">${icon('eye')}Aperçu</button><button type="button" class="ec-button" data-copy>${icon('copy')}Copier</button>${ch !== 'eb' ? `<button type="button" class="ec-button ${sent ? '' : 'ec-primary'}" data-open-mail${e.recipients.every(M.validEmail) ? '' : ' disabled title="Adresse e-mail invalide"'}>${icon('send')}Ouvrir</button>` : ''}</div></div>${open ? `<div class="ec-preview" data-preview-of="${esc(e.id)}"><div class="ec-preview-subject"><span>Objet</span><strong>${esc(msg.subject)}</strong></div><div class="ec-preview-body">${msg.html}</div><div class="ec-preview-actions">${msg.overridden ? '<span class="ec-tag">texte modifié pour cet élève</span><button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : ''}<button type="button" class="ec-button ec-quiet" data-edit-override>${icon('pencil')}Modifier pour cet élève</button></div></div>` : ''}`;
+    return `<div class="ec-send-row${sent ? ' ec-is-sent' : ''}" data-entry="${esc(e.id)}"><button type="button" class="ec-check" data-toggle-sent aria-pressed="${sent}" title="${sent ? 'Marqué comme envoyé · cliquer pour annuler' : 'Marquer comme envoyé'}" aria-label="Envoyé">${icon('check')}</button><div class="ec-who"><strong>${esc(e.student.name)}</strong><small>${esc(e.contactLabel)}${e.recipients[0] ? ' · ' + esc(e.recipients[0]) : ''}</small></div><span class="ec-lang">${M.LANGUAGE_SHORT[e.language]}</span><div class="ec-when"><span>${esc(M.formatDateShort(e.appointment.date))} · ${M.formatTime(e.appointment.startMinutes)}</span>${due ? `<small class="${late ? 'ec-late' : ''}">${icon('clock')}${late ? 'moment dépassé : ' : 'envoi '}${esc(M.formatDateTimeFr(due))}</small>` : ''}</div><div class="ec-row-actions"><button type="button" class="ec-button ec-quiet" data-preview aria-expanded="${open}">${icon('eye')}Aperçu</button>${DEMO && ch !== 'eb' ? `<button type="button" class="ec-button ${sent ? '' : 'ec-primary'}" data-demo-one>${icon('send')}${sent ? 'Renvoyer' : ch === 'reminder' ? 'Programmer' : 'Envoyer'}</button>` : `<button type="button" class="ec-button" data-copy>${icon('copy')}Copier</button>`}${ch !== 'eb' && !DEMO ? `<button type="button" class="ec-button ${sent ? '' : 'ec-primary'}" data-open-mail${e.recipients.every(M.validEmail) ? '' : ' disabled title="Adresse e-mail invalide"'}>${icon('send')}Ouvrir</button>` : ''}</div></div>${open ? `<div class="ec-preview" data-preview-of="${esc(e.id)}"><div class="ec-preview-subject"><span>Objet</span><strong>${esc(msg.subject)}</strong></div><div class="ec-preview-body">${msg.html}</div><div class="ec-preview-actions">${msg.overridden ? '<span class="ec-tag">texte modifié pour cet élève</span><button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : ''}<button type="button" class="ec-button ec-quiet" data-edit-override>${icon('pencil')}Modifier pour cet élève</button></div></div>` : ''}`;
   }).join('');
-  const actions = `<label class="ec-inline">Messagerie <select data-mail-client><option value="outlook"${S.settings.mailClient !== 'mailto' ? ' selected' : ''}>Outlook sur le web</option><option value="mailto"${S.settings.mailClient === 'mailto' ? ' selected' : ''}>Application de messagerie</option></select></label>`;
+  const actions = DEMO ? '' : `<label class="ec-inline">Messagerie <select data-mail-client><option value="outlook"${S.settings.mailClient !== 'mailto' ? ' selected' : ''}>Outlook sur le web</option><option value="mailto"${S.settings.mailClient === 'mailto' ? ' selected' : ''}>Application de messagerie</option></select></label>`;
   const [done, total] = counts[ch];
   const pending = ch === 'eb' ? 0 : M.batchEntries(S, ch, now).length;
   const batch = ch === 'eb' || !entries.length ? '' : DEMO ? demoCard(ch, pending) : `<div class="ec-batch"><span class="ec-batch-icon">${icon('send')}</span><div><strong>Tout envoyer d’un coup</strong><small>${pending ? `${pending} message${pending > 1 ? 's' : ''} pas encore envoyé${pending > 1 ? 's' : ''} · avec Power Automate${ch === 'reminder' ? ', chacun au moment prévu' : ''}` : 'Tous les messages sont envoyés.'}</small></div><button type="button" class="ec-button ec-primary" data-batch${pending ? '' : ' disabled'}>Envoyer ${pending || ''}</button></div>`;
@@ -574,6 +574,18 @@ function demoCard(ch, pending) {
 function demoLogin() {
   demoBusy = true; renderSend();
   setTimeout(() => { demoBusy = false; demoUser = 'prenom.nom@education.lu'; renderSend(); notice('Connecté avec Microsoft : la connexion reste active.'); }, 1100);
+}
+function demoSendOne(e) {
+  if (!demoUser) {
+    notice('Connectez-vous d’abord avec Microsoft (en haut de la liste).');
+    const card = panes.send.querySelector('.ec-batch'); card?.scrollIntoView({block: 'nearest', behavior: 'smooth'}); card?.classList.remove('ec-attention'); void card?.offsetWidth; card?.classList.add('ec-attention');
+    return;
+  }
+  const reminder = e.channel === 'reminder';
+  const to = e.recipients.join(', ');
+  if (M.isSent(S, e)) { notice(`Message renvoyé à ${to}.`); return; }
+  mutation(s => { const fresh = entryById(e.id); if (fresh) M.setSent(s, fresh, true); }, reminder ? `Rappel programmé pour ${to}.` : `Message envoyé à ${to}.`);
+  panes.send.querySelector(`[data-entry="${CSS.escape(e.id)}"]`)?.classList.add('ec-just-sent');
 }
 function demoSend(ch) {
   const list = M.batchEntries(S, ch, new Date()); if (!list.length || demoBusy) return;
@@ -661,6 +673,7 @@ panes.send.addEventListener('click', e => {
   if (b.hasAttribute('data-toggle-sent')) { const v = !M.isSent(S, entry); mutation(s => { const fresh = entryById(id); if (fresh) M.setSent(s, fresh, v); }); return; }
   if (b.hasAttribute('data-preview')) { if (expanded.has(id)) expanded.delete(id); else expanded.add(id); renderSend(); return; }
   if (b.hasAttribute('data-copy')) { copyMessage(entry); return; }
+  if (b.hasAttribute('data-demo-one')) { demoSendOne(entry); return; }
   if (b.hasAttribute('data-open-mail')) { openMail(entry); return; }
   if (b.hasAttribute('data-edit-override')) { editOverride(entry); return; }
   if (b.hasAttribute('data-reset-override')) { const key = M.overrideKey(entry.channel, entry.student.id, entry.appointment.id, entry.language); mutation(s => { delete s.messageOverrides[key]; }, 'Le modèle s’applique de nouveau.'); }
