@@ -1,8 +1,8 @@
 // EntretienConnect (web) · grande surface de travail : Élèves · Calendrier · Messages · Envoi.
-import * as M from './model.mjs?v=E2.1';
-import * as Auth from './auth.mjs?v=E2.1';
+import * as M from './model.mjs?v=E2.2';
+import * as Auth from './auth.mjs?v=E2.2';
 
-export const APP_VERSION = 'E2.1';
+export const APP_VERSION = 'E2.2';
 const root = document.getElementById('ec-app');
 const $ = (s, el = root) => el.querySelector(s);
 const $$ = (s, el = root) => [...el.querySelectorAll(s)];
@@ -368,22 +368,30 @@ function endDrag(apply) {
   }
 }
 let resize = null, suppressClick = 0;
-const HOLD_MS = 450;
+const HOLD_MS = 420;
 panes.calendar.addEventListener('pointerdown', e => {
   if (e.button > 0 || drag || resize) return;
+  const mouse = e.pointerType === 'mouse';
   const handle = e.target.closest('[data-resize]');
   if (handle) {
-    e.preventDefault(); e.stopPropagation();
+    // La poignée de durée se saisit en gardant appuyé un instant ; bouger avant déplace la surface.
+    if (mouse) e.stopPropagation();
     const a = S.appointments.find(v => v.id === handle.dataset.resize), block = handle.closest('[data-appt]');
-    resize = {a, block, top: block.getBoundingClientRect().top, duration: a.durationMinutes, pointerId: e.pointerId};
-    block.classList.add('ec-resizing'); return;
+    block.classList.add('ec-resize-hold');
+    hold = {kind: 'resize', el: block, x: e.clientX, y: e.clientY, pointerId: e.pointerId, mouse, timer: setTimeout(() => {
+      const h = hold; hold = null; if (!h) return;
+      block.classList.remove('ec-resize-hold'); block.classList.add('ec-resizing');
+      resize = {a, block, top: block.getBoundingClientRect().top, duration: a.durationMinutes, pointerId: h.pointerId};
+      navigator.vibrate?.(10);
+    }, HOLD_MS)};
+    return;
   }
   const el = e.target.closest('[data-chip],[data-appt]'); if (!el) return;
-  const kind = el.dataset.appt ? 'appt' : 'chip', mouse = e.pointerType === 'mouse';
-  if (mouse) e.stopPropagation();
-  // Garder le doigt ou le bouton appuyé un instant pour saisir un nom ; bouger avant déplace la surface.
+  const kind = el.dataset.appt ? 'appt' : 'chip';
+  // Souris : un nom se déplace tout de suite. Doigt : appui long, pour que le glissement fasse défiler la surface.
+  if (mouse) { e.stopPropagation(); hold = {kind, el, x: e.clientX, y: e.clientY, pointerId: e.pointerId, mouse: true}; return; }
   el.classList.add('ec-holding');
-  hold = {kind, el, x: e.clientX, y: e.clientY, pointerId: e.pointerId, mouse, timer: setTimeout(() => { const h = hold; hold = null; if (h) { h.el.classList.remove('ec-holding'); startDrag(h.kind, h.el, h.x, h.y, h.pointerId, !h.mouse); navigator.vibrate?.(10); } }, HOLD_MS)};
+  hold = {kind, el, x: e.clientX, y: e.clientY, pointerId: e.pointerId, mouse: false, timer: setTimeout(() => { const h = hold; hold = null; if (h) { h.el.classList.remove('ec-holding'); startDrag(h.kind, h.el, h.x, h.y, h.pointerId, true); navigator.vibrate?.(10); } }, HOLD_MS)};
 }, true);
 document.addEventListener('pointermove', e => {
   if (resize && e.pointerId === resize.pointerId) {
@@ -396,8 +404,12 @@ document.addEventListener('pointermove', e => {
   }
   if (hold && e.pointerId === hold.pointerId) {
     const dist = Math.hypot(e.clientX - hold.x, e.clientY - hold.y);
+    if (hold.mouse && hold.kind !== 'resize') {
+      if (dist > 4) { const h = hold; hold = null; startDrag(h.kind, h.el, h.x, h.y, h.pointerId, false); moveDrag(e.clientX, e.clientY); }
+      return;
+    }
     if (dist > (hold.mouse ? 5 : 8)) {
-      const h = hold; clearTimeout(h.timer); hold = null; h.el.classList.remove('ec-holding');
+      const h = hold; clearTimeout(h.timer); hold = null; h.el.classList.remove('ec-holding', 'ec-resize-hold');
       if (h.mouse) pan = {x: h.x, y: h.y, l: vp.scrollLeft, t: vp.scrollTop, id: h.pointerId, moved: false};
     } else return;
   }
@@ -410,11 +422,11 @@ document.addEventListener('pointerup', e => {
     if (r.duration !== r.a.durationMinutes) { if (r.ok) mutation(s => { const a = s.appointments.find(v => v.id === r.a.id); a.durationMinutes = r.duration; M.dropOverrides(s, a.id); }, `Durée : ${r.duration} minutes.`); else { notice('Ce rendez-vous chevaucherait le suivant ou dépasserait la fin.'); renderCalendar(); } }
     return;
   }
-  if (hold && e.pointerId === hold.pointerId) { clearTimeout(hold.timer); hold.el.classList.remove('ec-holding'); hold = null; }
+  if (hold && e.pointerId === hold.pointerId) { clearTimeout(hold.timer); hold.el.classList.remove('ec-holding', 'ec-resize-hold'); hold = null; }
   if (drag && e.pointerId === drag.pointerId) endDrag(true);
 });
 document.addEventListener('pointercancel', e => {
-  if (hold && e.pointerId === hold.pointerId) { clearTimeout(hold.timer); hold.el.classList.remove('ec-holding'); hold = null; }
+  if (hold && e.pointerId === hold.pointerId) { clearTimeout(hold.timer); hold.el.classList.remove('ec-holding', 'ec-resize-hold'); hold = null; }
   if (drag && e.pointerId === drag.pointerId && !drag.touch) endDrag(false);
 });
 document.addEventListener('touchend', e => { if (drag?.touch && !e.touches.length) endDrag(true); }, true);
@@ -899,7 +911,7 @@ function focusAppointment(id) {
 let pan = null;
 vp.addEventListener('pointerdown', e => {
   if (e.pointerType !== 'mouse' || e.button !== 0) return;
-  if (e.target.closest('input,select,textarea,button,a,label,summary,[contenteditable],[data-appt],[data-chip],.ec-menu-panel,.ec-preview-body,.ec-table td')) return;
+  if (e.target.closest('input,select,textarea,button,a,label,summary,[contenteditable],[data-appt],[data-chip],.ec-menu-panel,.ec-preview-body')) return;
   pan = {x: e.clientX, y: e.clientY, l: vp.scrollLeft, t: vp.scrollTop, id: e.pointerId, moved: false};
 });
 document.addEventListener('pointermove', e => {

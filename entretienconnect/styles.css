@@ -302,3 +302,8 @@ body{background:#eceff2}
 #ec-app .ec-pane :where(input[type=checkbox]){cursor:pointer}
 #ec-app .ec-chip,#ec-app .ec-appt{cursor:grab}
 .ec-holding{transform:scale(1.04);box-shadow:0 6px 18px -6px var(--shadow);transition:transform .45s ease,box-shadow .45s ease}
+/* E2.2 · poignée de durée : appui long */
+.ec-resize{touch-action:auto}
+.ec-appt.ec-resize-hold .ec-resize::after{width:34px;margin-left:-17px;background:var(--blue);transition:all .4s ease}
+#ec-app .ec-pane label{cursor:default}
+#ec-app .ec-pane label:has(input[type=checkbox]){cursor:pointer}
