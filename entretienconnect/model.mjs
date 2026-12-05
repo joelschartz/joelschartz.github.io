@@ -487,6 +487,28 @@ export function batchPayload(snap, channel, now = new Date()) {
   for (const m of messages) { m.at = Math.max(m.at, last + BATCH_GAP); last = m.at; m.sendAt = new Date(m.at).toISOString().replace(/\.\d{3}Z$/, 'Z'); delete m.at; }
   return {app: 'EntretienConnect', format: 1, channel, created: now.toISOString(), count: messages.length, messages};
 }
+// Envoi direct par Microsoft Graph (/me/sendMail) : mise en forme complète, logo joint en image intégrée.
+// Les rappels partent en différé : Exchange garde le message dans la boîte d’envoi jusqu’au moment prévu.
+export const DEFERRED_SEND_TIME = 'SystemTime 0x3FEF';
+export function graphMessage(snap, entry, now = new Date()) {
+  const m = renderMessage(snap, {kind: entry.kind, student: entry.student, appointment: entry.appointment, language: entry.language});
+  let html = m.html;
+  const attachments = [];
+  const logo = /<img src="data:image\/([a-z0-9.+-]+);base64,([^"]+)"/i.exec(html);
+  if (logo) {
+    const type = logo[1].toLowerCase(), ext = type === 'jpeg' ? 'jpg' : type.replace(/\+.*$/, '');
+    html = html.replace(logo[0], '<img src="cid:logo"');
+    attachments.push({'@odata.type': '#microsoft.graph.fileAttachment', name: `logo.${ext}`, contentType: `image/${type}`, contentBytes: logo[2], contentId: 'logo', isInline: true});
+  }
+  const message = {subject: m.subject, body: {contentType: 'HTML', content: html}, toRecipients: entry.recipients.map(address => ({emailAddress: {address}}))};
+  if (attachments.length) message.attachments = attachments;
+  let deferredUntil = null;
+  if (entry.channel === 'reminder') {
+    const due = reminderDueAt(entry.appointment, snap.settings);
+    if (due && due - now > 2 * 60_000) { deferredUntil = due; message.singleValueExtendedProperties = [{id: DEFERRED_SEND_TIME, value: due.toISOString()}]; }
+  }
+  return {payload: {message, saveToSentItems: true}, deferredUntil};
+}
 // Outlook sur le web ou l’application de messagerie : le message s’ouvre prêt à envoyer.
 export function outlookUrl({to, subject, body}) {
   const q = new URLSearchParams({to: to.join(';'), subject, body});

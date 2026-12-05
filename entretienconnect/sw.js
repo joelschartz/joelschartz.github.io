@@ -1,7 +1,7 @@
 // EntretienConnect · service worker : réseau d’abord, le cache ne sert que hors ligne. Il ne garde que les fichiers de l’application.
 const VERSION = new URL(self.location.href).searchParams.get('v') || 'dev';
 const PREFIX = 'entretienconnect@', CACHE = PREFIX + VERSION;
-const CORE = ['./', 'index.html', 'app.js', 'model.mjs', 'styles.css', 'manifest.json', 'vendor/ge-sans-Regular.ttf', 'vendor/ge-sans-Bold.ttf', 'assets/icon-64.png', 'assets/icon-180.png', 'assets/icon-192.png'];
+const CORE = ['./', 'index.html', 'app.js', 'model.mjs', 'auth.mjs', 'styles.css', 'manifest.json', 'vendor/ge-sans-Regular.ttf', 'vendor/ge-sans-Bold.ttf', 'assets/icon-64.png', 'assets/icon-180.png', 'assets/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE.map(u => new Request(u, {cache: 'reload'})))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith(PREFIX) && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
