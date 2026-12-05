@@ -68,33 +68,67 @@ export function escapeHtml(v) { return String(v).replace(/&/g, '&amp;').replace(
 const SAFE_COLOR = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\)|[a-z]+)$/i;
 const SAFE_FONT = /^[\w\s,'"-]+$/;
 // Delta → HTML (comme la version Flutter), avec des styles prudents.
-export function htmlFromOps(ops, {wrap = true} = {}) {
-  let out = '';
+// Les attributs de bloc (listes, retrait, alignement) sont portés par le « \n » qui termine la ligne, comme dans Quill.
+function inlineHtml(text, a) {
+  let t = escapeHtml(text);
+  if (!t) return '';
+  if (a.bold === true) t = `<strong>${t}</strong>`;
+  if (a.italic === true) t = `<em>${t}</em>`;
+  if (a.underline === true) t = `<u>${t}</u>`;
+  if (a.strike === true) t = `<s>${t}</s>`;
+  const style = [];
+  if (a.color && SAFE_COLOR.test(a.color)) style.push(`color:${a.color}`);
+  if (a.background && SAFE_COLOR.test(a.background)) style.push(`background-color:${a.background}`);
+  if (a.font && SAFE_FONT.test(a.font)) style.push(`font-family:${a.font}`);
+  if (a.size != null) { const sz = String(a.size); if (/^[0-9.]+$/.test(sz)) style.push(`font-size:${sz}px`); else if (/^(small|large|huge)$/.test(sz)) style.push(`font-size:${({small: '.85em', large: '1.25em', huge: '1.6em'})[sz]}`); }
+  if (style.length) t = `<span style="${style.join(';')}">${t}</span>`;
+  const link = String(a.link ?? '').trim();
+  if (link && /^(https?:|mailto:|tel:)/i.test(link)) t = `<a href="${escapeHtml(link)}">${t}</a>`;
+  return t;
+}
+export function linesFromOps(ops) {
+  const lines = []; let cur = [];
   for (const op of ops) {
     if (typeof op.insert !== 'string') continue;
     const a = op.attributes && typeof op.attributes === 'object' ? op.attributes : {};
     const pieces = op.insert.split('\n');
     pieces.forEach((piece, i) => {
-      let text = escapeHtml(piece);
-      if (text) {
-        if (a.bold === true) text = `<strong>${text}</strong>`;
-        if (a.italic === true) text = `<em>${text}</em>`;
-        if (a.underline === true) text = `<u>${text}</u>`;
-        if (a.strike === true) text = `<s>${text}</s>`;
-        const style = [];
-        if (a.color && SAFE_COLOR.test(a.color)) style.push(`color:${a.color}`);
-        if (a.background && SAFE_COLOR.test(a.background)) style.push(`background-color:${a.background}`);
-        if (a.font && SAFE_FONT.test(a.font)) style.push(`font-family:${a.font}`);
-        if (a.size != null) { const s = String(a.size); if (/^[0-9.]+$/.test(s)) style.push(`font-size:${s}px`); else if (/^(small|large|huge)$/.test(s)) style.push(`font-size:${({small: '.85em', large: '1.25em', huge: '1.6em'})[s]}`); }
-        if (style.length) text = `<span style="${style.join(';')}">${text}</span>`;
-        const link = String(a.link ?? '').trim();
-        if (link && /^(https?:|mailto:|tel:)/i.test(link)) text = `<a href="${escapeHtml(link)}">${text}</a>`;
-        out += text;
-      }
-      if (i < pieces.length - 1) out += '<br>';
+      if (piece) cur.push({text: piece, attrs: a});
+      if (i < pieces.length - 1) { lines.push({segments: cur, block: a}); cur = []; }
     });
   }
+  if (cur.length) lines.push({segments: cur, block: {}});
+  return lines;
+}
+const ALIGNS = new Set(['center', 'right', 'justify']);
+export function htmlFromOps(ops, {wrap = true} = {}) {
+  let out = '', list = null;
+  const close = () => { if (list) { out += `</${list}>`; list = null; } };
+  for (const line of linesFromOps(ops)) {
+    const content = line.segments.map(sg => inlineHtml(sg.text, sg.attrs)).join('');
+    const b = line.block, indent = Math.max(0, Math.min(8, parseInt(b.indent, 10) || 0)), align = ALIGNS.has(b.align) ? b.align : '';
+    const st = [align && `text-align:${align}`, indent && `margin-left:${indent * 2}em`].filter(Boolean).join(';');
+    if (b.list === 'bullet' || b.list === 'ordered') {
+      const tag = b.list === 'ordered' ? 'ol' : 'ul';
+      if (list !== tag) { close(); out += `<${tag} style="margin:0;padding-left:1.6em">`; list = tag; }
+      out += `<li${st ? ` style="${st}"` : ''}>${content || '<br>'}</li>`;
+      continue;
+    }
+    close();
+    out += st ? `<div style="${st}">${content || '<br>'}</div>` : content + '<br>';
+  }
+  close();
   return wrap ? `<div style="font-family:Calibri,Arial,Helvetica,sans-serif;font-size:11pt;line-height:1.45;color:#1d1d1f">${out}</div>` : out;
+}
+// Texte brut avec puces et numéros (Outlook par lien, e-Bichelchen).
+export function plainTextFromOps(ops) {
+  let n = 0, prev = null;
+  return linesFromOps(ops).map(line => {
+    const text = line.segments.map(sg => sg.text).join(''), b = line.block, pad = '   '.repeat(Math.max(0, parseInt(b.indent, 10) || 0));
+    if (b.list === 'ordered') { n = prev === 'ordered' ? n + 1 : 1; prev = 'ordered'; return `${pad}${n}. ${text}`; }
+    prev = b.list === 'bullet' ? 'bullet' : null;
+    return b.list === 'bullet' ? `${pad}• ${text}` : pad + text;
+  }).join('\n') + '\n';
 }
 export function htmlFromDelta(deltaJson, opts) { return htmlFromOps(decodeOps(deltaJson), opts); }
 
@@ -350,10 +384,10 @@ export function renderMessage(snap, {kind, student, appointment, language}) {
     subject = fillPlaceholders(t.subject, values);
     ops = decodeOps(t.deltaJson).map(o => typeof o.insert === 'string' ? {...o, insert: fillPlaceholders(o.insert, values)} : o);
   }
-  const bodyText = plainFromOps(ops).replace(/\s+$/, '');
+  const bodyText = plainTextFromOps(ops).replace(/\s+$/, '');
   const withSig = kind !== 'eb';
   const sigOps = withSig ? signatureOps(snap, l) : [];
-  const sigText = plainFromOps(sigOps).replace(/\s+$/, '');
+  const sigText = plainTextFromOps(sigOps).replace(/\s+$/, '');
   const plain = withSig && sigText ? `${bodyText}\n\n${sigText}` : bodyText;
   const logo = withSig && snap.settings.useLogo && snap.settings.logoDataUrl ? `<br><img src="${escapeHtml(snap.settings.logoDataUrl)}" alt="" style="max-height:60px;max-width:220px">` : '';
   const html = `<div style="font-family:Calibri,Arial,Helvetica,sans-serif;font-size:11pt;line-height:1.45;color:#1d1d1f">${htmlFromOps(ops, {wrap: false}).replace(/(<br>)+$/, '')}${withSig && sigOps.length ? '<br><br>' + htmlFromOps(sigOps, {wrap: false}).replace(/(<br>)+$/, '') + logo : ''}</div>`;

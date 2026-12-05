@@ -1,8 +1,8 @@
 // EntretienConnect (web) · grande surface de travail : Élèves · Calendrier · Messages · Envoi.
-import * as M from './model.mjs?v=E3.2';
-import * as Auth from './auth.mjs?v=E3.2';
+import * as M from './model.mjs?v=E4.0';
+import * as Auth from './auth.mjs?v=E4.0';
 
-export const APP_VERSION = 'E3.2';
+export const APP_VERSION = 'E4.0';
 const root = document.getElementById('ec-app');
 const $ = (s, el = root) => el.querySelector(s);
 const $$ = (s, el = root) => [...el.querySelectorAll(s)];
@@ -439,39 +439,162 @@ document.addEventListener('contextmenu', e => { if (hold || drag || (TOUCH && e.
 
 // ---------- 3 · Messages ----------
 // Éditeur simple (gras, italique, souligné, couleur, lien) ; le texte est gardé en delta.
+// ---------- Éditeur de texte (comme la version de bureau) ----------
+// Le contenu éditable est relu en delta Quill : attributs de caractère + attributs de ligne (liste, retrait, alignement).
+const PX_PER_PT = 4 / 3;
+function cssSize(v) {
+  const m = /^([\d.]+)(px|pt|em|rem)?$/.exec(String(v || '').trim()); if (!m) return null;
+  const n = +m[1], u = m[2] || 'px';
+  const px = u === 'pt' ? n * PX_PER_PT : u === 'px' ? n : n * 16;
+  return String(Math.round(px * 100) / 100);
+}
+function fontFamily(v) { const f = String(v || '').split(',')[0].replace(/["']/g, '').trim(); return f && /^[\w\s-]+$/.test(f) ? f : null; }
+function isTransparent(c) { return !c || c === 'transparent' || /rgba\([^)]*,\s*0\)$/.test(c); }
 function opsFromEditor(el) {
   const ops = [];
-  const push = (insert, attrs) => { if (!insert) return; const last = ops.at(-1); const key = JSON.stringify(attrs || {}); if (last && JSON.stringify(last.attributes || {}) === key) last.insert += insert; else ops.push(attrs && Object.keys(attrs).length ? {insert, attributes: {...attrs}} : {insert}); };
-  const walk = (node, attrs) => {
+  const clean = o => { const r = {}; for (const [k, v] of Object.entries(o || {})) if (v != null && v !== '' && v !== false) r[k] = v; return r; };
+  const push = (insert, attrs) => { if (!insert) return; const at = clean(attrs), key = JSON.stringify(at), last = ops.at(-1); if (last && JSON.stringify(last.attributes || {}) === key) last.insert += insert; else ops.push(Object.keys(at).length ? {insert, attributes: at} : {insert}); };
+  const lineAttrs = blk => clean({list: blk.list, indent: blk.indent > 0 ? Math.min(8, blk.indent) : null, align: ALIGNS_UI.has(blk.align) ? blk.align : null});
+  let open = false;
+  const endLine = blk => { push('\n', lineAttrs(blk)); open = false; };
+  const inlineOf = (node, base) => {
+    const a = {...base}, tag = node.tagName, st = node.style;
+    if (tag === 'B' || tag === 'STRONG') a.bold = true;
+    if (tag === 'I' || tag === 'EM') a.italic = true;
+    if (tag === 'U') a.underline = true;
+    if (tag === 'S' || tag === 'STRIKE' || tag === 'DEL') a.strike = true;
+    if (tag === 'A' && node.getAttribute('href')) a.link = node.getAttribute('href');
+    if (tag === 'FONT') { if (node.getAttribute('color')) a.color = toHex(node.getAttribute('color')); if (node.getAttribute('face')) a.font = fontFamily(node.getAttribute('face')); }
+    if (st) {
+      if (st.fontWeight === 'bold' || +st.fontWeight >= 600) a.bold = true; else if (st.fontWeight === 'normal' || (+st.fontWeight && +st.fontWeight < 600)) delete a.bold;
+      if (st.fontStyle === 'italic') a.italic = true;
+      const deco = `${st.textDecorationLine || ''} ${st.textDecoration || ''}`;
+      if (deco.includes('underline')) a.underline = true;
+      if (deco.includes('line-through')) a.strike = true;
+      if (st.color) a.color = toHex(st.color);
+      if (st.backgroundColor) { if (isTransparent(st.backgroundColor)) delete a.background; else a.background = toHex(st.backgroundColor); }
+      if (st.fontFamily) { const f = fontFamily(st.fontFamily); if (f) a.font = f; }
+      if (st.fontSize) { const sz = cssSize(st.fontSize); if (sz) a.size = sz; }
+    }
+    return a;
+  };
+  const blockOf = (node, base) => {
+    const b = {...base}, tag = node.tagName, st = node.style;
+    if (tag === 'UL' || tag === 'OL') { b.list = tag === 'OL' ? 'ordered' : 'bullet'; b.indent = base.listDepth != null ? (base.indent || 0) + 1 : (base.indent || 0); b.listDepth = (base.listDepth ?? -1) + 1; return b; }
+    if (tag === 'BLOCKQUOTE') b.indent = (b.indent || 0) + 1;
+    const ml = parseFloat(st?.marginLeft || st?.paddingLeft || '');
+    if (tag !== 'LI' && tag !== 'UL' && tag !== 'OL' && ml > 0) b.indent = (base.indent || 0) + Math.max(1, Math.round(ml / (String(st.marginLeft || st.paddingLeft).endsWith('em') ? 2 : 32)));
+    if (tag === 'LI' && ml > 0) b.indent = Math.max(b.indent || 0, Math.round(ml / (String(st.marginLeft).endsWith('em') ? 2 : 32)));
+    const al = st?.textAlign || node.getAttribute('align');
+    if (al) b.align = al === 'start' || al === 'left' ? null : al;
+    return b;
+  };
+  const walk = (node, inl, blk) => {
     for (const child of node.childNodes) {
-      if (child.nodeType === 3) { push(child.nodeValue.replace(/ /g, ' '), attrs); continue; }
+      if (child.nodeType === 3) { const t = child.nodeValue.replace(/ /g, ' ').replace(/[\r\n]+/g, ' '); if (t) { push(t, inl); open = true; } continue; }
       if (child.nodeType !== 1) continue;
       const tag = child.tagName;
-      if (tag === 'BR') { push('\n', {}); continue; }
-      const a = {...attrs};
-      if (tag === 'B' || tag === 'STRONG') a.bold = true;
-      if (tag === 'I' || tag === 'EM') a.italic = true;
-      if (tag === 'U') a.underline = true;
-      if (tag === 'S' || tag === 'STRIKE') a.strike = true;
-      if (tag === 'A' && child.getAttribute('href')) a.link = child.getAttribute('href');
-      const st = child.style;
-      if (st?.fontWeight === 'bold' || +st?.fontWeight >= 600) a.bold = true;
-      if (st?.fontStyle === 'italic') a.italic = true;
-      if (st?.textDecorationLine?.includes('underline')) a.underline = true;
-      const color = child.getAttribute('color') || st?.color; if (color) a.color = toHex(color);
-      const block = /^(DIV|P|LI|H\d)$/.test(tag);
-      if (block && ops.length && !plainFromOpsTail(ops).endsWith('\n')) push('\n', {});
-      walk(child, a);
-      if (block && !plainFromOpsTail(ops).endsWith('\n')) push('\n', {});
+      if (tag === 'BR') { endLine(blk); continue; }
+      if (/^(DIV|P|LI|H\d|BLOCKQUOTE|UL|OL)$/.test(tag)) {
+        if (open) endLine(blk);
+        const nb = blockOf(child, blk);
+        walk(child, inlineOf(child, inl), nb);
+        const hasBlocks = [...child.children].some(c => /^(DIV|P|LI|H\d|BLOCKQUOTE|UL|OL)$/.test(c.tagName));
+        const endsWithBr = child.lastChild?.nodeName === 'BR';
+        if (open || (!hasBlocks && !endsWithBr && tag !== 'UL' && tag !== 'OL' && !child.textContent)) endLine(nb);
+        continue;
+      }
+      walk(child, inlineOf(child, inl), blk);
     }
   };
-  walk(el, {});
-  if (!plainFromOpsTail(ops).endsWith('\n')) push('\n', {});
-  return ops.map(o => { if (o.attributes) { for (const k of Object.keys(o.attributes)) if (o.attributes[k] == null || o.attributes[k] === '') delete o.attributes[k]; if (!Object.keys(o.attributes).length) delete o.attributes; } return o; });
+  walk(el, {}, {});
+  if (open || !ops.length) endLine({});
+  return ops;
 }
-const plainFromOpsTail = ops => ops.length ? ops.at(-1).insert : '';
+const ALIGNS_UI = new Set(['center', 'right', 'justify']);
 function toHex(c) { const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(c); return m ? '#' + [m[1], m[2], m[3]].map(v => (+v).toString(16).padStart(2, '0')).join('') : c; }
-const toolbar = target => `<div class="ec-toolbar" data-toolbar="${target}" role="toolbar" aria-label="Mise en forme"><button type="button" data-cmd="bold" title="Gras (⌘B)" aria-label="Gras"><b>G</b></button><button type="button" data-cmd="italic" title="Italique (⌘I)" aria-label="Italique"><i>I</i></button><button type="button" data-cmd="underline" title="Souligné (⌘U)" aria-label="Souligné"><u>S</u></button><span class="ec-sep"></span>${['#1d1d1f', '#1f4e79', '#0563c1', '#c00000', '#2e7d32'].map(c => `<button type="button" data-color="${c}" class="ec-swatch" style="--c:${c}" title="Couleur" aria-label="Couleur ${c}"></button>`).join('')}<span class="ec-sep"></span><button type="button" data-cmd="link" title="Lien" aria-label="Lien">🔗</button><button type="button" data-cmd="removeFormat" title="Effacer la mise en forme" aria-label="Effacer la mise en forme">⌫</button></div>`;
+// Barre d’outils : mêmes possibilités que la version de bureau.
+const FONTS = ['Aptos', 'Calibri', 'Arial', 'Times New Roman', 'Tahoma', 'Cambria', 'Georgia', 'Verdana', 'Courier New', 'Century Gothic'];
+const SIZES = [['8', '10.67'], ['9', '12'], ['10', '13.33'], ['11', '14.67'], ['12', '16'], ['14', '18.67'], ['16', '21.33'], ['18', '24'], ['20', '26.67'], ['24', '32'], ['28', '37.33'], ['36', '48']];
+const TEXT_COLORS = [['Noir', '#000000'], ['Gris foncé', '#3a3a42'], ['Gris', '#6e6e76'], ['Rouge', '#d71e0f'], ['Orange', '#df6410'], ['Or', '#c99612'], ['Vert', '#0b7a48'], ['Turquoise', '#0798a5'], ['Bleu', '#246bce'], ['Indigo', '#4a55a2'], ['Violet', '#7a3ea1'], ['Rose', '#c72f72']];
+const MARK_COLORS = [['Jaune', '#ffe96a'], ['Jaune pâle', '#fff0a8'], ['Orange pâle', '#ffd39b'], ['Rose pâle', '#f8c6d9'], ['Violet pâle', '#dccaf5'], ['Bleu pâle', '#c9dfff'], ['Turquoise pâle', '#bfe8e5'], ['Vert pâle', '#c9e7cb'], ['Gris pâle', '#dde0e7']];
+const TB = {
+  undo: '<path d="M8 6H4V2"/><path d="M4.5 6.2A7 7 0 1 1 4 13"/>',
+  redo: '<path d="M12 6h4V2"/><path d="M15.5 6.2A7 7 0 1 0 16 13"/>',
+  ul: '<circle cx="4" cy="5" r="1.2" fill="currentColor" stroke="none"/><circle cx="4" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="4" cy="15" r="1.2" fill="currentColor" stroke="none"/><path d="M8 5h9M8 10h9M8 15h9"/>',
+  ol: '<path d="M3 3.5h1.3v4M3 7.5h2.6M3 12.2c.2-.8 2.4-.9 2.4.3 0 1-2.4 1.6-2.4 3h2.5"/><path d="M9 5h8M9 10h8M9 15h8"/>',
+  outdent: '<path d="M8 5h9M8 10h9M8 15h9M3 4v12"/><path d="M6 8l-2 2 2 2"/>',
+  indent: '<path d="M8 5h9M8 10h9M8 15h9"/><path d="M3 8l2 2-2 2"/>',
+  left: '<path d="M3 4h14M3 8h9M3 12h14M3 16h9"/>',
+  center: '<path d="M3 4h14M5.5 8h9M3 12h14M5.5 16h9"/>',
+  right: '<path d="M3 4h14M8 8h9M3 12h14M8 16h9"/>',
+  link: '<path d="M8.5 11.5a3.5 3.5 0 0 0 5 0l2.5-2.5a3.5 3.5 0 0 0-5-5l-1 1"/><path d="M11.5 8.5a3.5 3.5 0 0 0-5 0L4 11a3.5 3.5 0 0 0 5 5l1-1"/>',
+  clear: '<path d="M4 4h10M9 4l-3 12"/><path d="M12 12l5 5M17 12l-5 5"/>',
+  mark: '<path d="M5 13l6-9 4 3-6 9H5z"/><path d="M4 17h12"/>',
+};
+const tbIcon = k => `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${TB[k]}</svg>`;
+const toolbar = target => {
+  const btn = (cmd, title, inner, extra = '') => `<button type="button" data-cmd="${cmd}" title="${title}" aria-label="${title}"${extra}>${inner}</button>`;
+  const palette = (kind, list, none) => `<div class="ec-palette" data-palette="${kind}" hidden>${none ? `<button type="button" class="ec-palette-none" data-${kind}="">${none}</button>` : ''}${list.map(([n, c]) => `<button type="button" class="ec-swatch" data-${kind}="${c}" style="--c:${c}" title="${n}" aria-label="${n}"></button>`).join('')}</div>`;
+  return `<div class="ec-toolbar" data-toolbar="${target}" role="toolbar" aria-label="Mise en forme">`
+    + btn('undo', 'Annuler (⌘Z)', tbIcon('undo')) + btn('redo', 'Rétablir', tbIcon('redo')) + '<span class="ec-sep"></span>'
+    + `<select data-font title="Police" aria-label="Police"><option value="">Police</option>${FONTS.map(f => `<option value="${f}" style="font-family:'${f}'">${f}</option>`).join('')}</select>`
+    + `<select data-size title="Taille" aria-label="Taille"><option value="">Taille</option>${SIZES.map(([pt, px]) => `<option value="${px}">${pt}</option>`).join('')}</select><span class="ec-sep"></span>`
+    + btn('bold', 'Gras (⌘B)', '<b>G</b>') + btn('italic', 'Italique (⌘I)', '<i>I</i>') + btn('underline', 'Souligné (⌘U)', '<u>S</u>') + btn('strikeThrough', 'Barré', '<s>ab</s>') + '<span class="ec-sep"></span>'
+    + `<span class="ec-tb-pop"><button type="button" data-open-palette="color" title="Couleur du texte" aria-label="Couleur du texte" class="ec-tb-color"><span>A</span><i></i></button>${palette('color', TEXT_COLORS, '')}</span>`
+    + `<span class="ec-tb-pop"><button type="button" data-open-palette="mark" title="Surligner" aria-label="Surligner" class="ec-tb-mark">${tbIcon('mark')}<i></i></button>${palette('mark', MARK_COLORS, 'Aucun')}</span>`
+    + btn('removeFormat', 'Effacer la mise en forme', tbIcon('clear')) + '<span class="ec-sep"></span>'
+    + btn('insertUnorderedList', 'Liste à puces', tbIcon('ul')) + btn('insertOrderedList', 'Liste numérotée', tbIcon('ol')) + btn('outdent', 'Diminuer le retrait', tbIcon('outdent')) + btn('indent', 'Augmenter le retrait', tbIcon('indent')) + '<span class="ec-sep"></span>'
+    + btn('justifyLeft', 'Aligner à gauche', tbIcon('left')) + btn('justifyCenter', 'Centrer', tbIcon('center')) + btn('justifyRight', 'Aligner à droite', tbIcon('right')) + '<span class="ec-sep"></span>'
+    + btn('link', 'Lien', tbIcon('link'))
+    + '</div>';
+};
+// Mémorise la sélection de chaque éditeur : un menu déroulant prend le focus.
+const savedRanges = new WeakMap();
+document.addEventListener('selectionchange', () => { const sel = getSelection(); if (!sel.rangeCount) return; const r = sel.getRangeAt(0), host = r.commonAncestorContainer.nodeType === 1 ? r.commonAncestorContainer : r.commonAncestorContainer.parentElement; const ed = host?.closest?.('[contenteditable="true"]'); if (ed) { savedRanges.set(ed, r.cloneRange()); syncToolbar(ed); } });
+function restoreRange(ed) { ed.focus(); const r = savedRanges.get(ed); if (r) { const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); } }
+function syncToolbar(ed) {
+  const bar = ed.closest('.ec-editor')?.querySelector('.ec-toolbar'); if (!bar) return;
+  for (const b of bar.querySelectorAll('[data-cmd]')) { const c = b.dataset.cmd; if (['bold', 'italic', 'underline', 'strikeThrough', 'insertUnorderedList', 'insertOrderedList', 'justifyCenter', 'justifyRight'].includes(c)) { let on = false; try { on = document.queryCommandState(c); } catch {} b.classList.toggle('ec-on', on); } }
+  const sel = getSelection(); const node = sel.rangeCount ? sel.getRangeAt(0).startContainer : null; const elx = node && (node.nodeType === 1 ? node : node.parentElement);
+  if (elx && ed.contains(elx)) {
+    const cs = getComputedStyle(elx), f = fontFamily(cs.fontFamily), px = cssSize(cs.fontSize);
+    const fs = bar.querySelector('[data-font]'), ss = bar.querySelector('[data-size]');
+    if (fs && document.activeElement !== fs) fs.value = FONTS.includes(f) ? f : '';
+    if (ss && document.activeElement !== ss) ss.value = SIZES.find(([, v]) => Math.abs(+v - +px) < .4)?.[1] || '';
+  }
+}
+// Applique une commande de la barre à l’éditeur « ed ». Renvoie vrai si le contenu a pu changer.
+async function runToolbar(control, ed) {
+  const exec = (c, v = null) => { try { document.execCommand(c, false, v); } catch {} };
+  restoreRange(ed);
+  exec('styleWithCSS', true);
+  if (control.dataset.openPalette) { const pal = control.parentElement.querySelector('.ec-palette'); const was = !pal.hidden; for (const p of document.querySelectorAll('.ec-palette')) p.hidden = true; pal.hidden = was; return false; }
+  if ('color' in control.dataset) { exec('foreColor', control.dataset.color || '#000000'); control.closest('.ec-palette').hidden = true; control.closest('.ec-tb-pop').querySelector('i').style.background = control.dataset.color || ''; return true; }
+  if ('mark' in control.dataset) { exec('hiliteColor', control.dataset.mark || 'transparent'); control.closest('.ec-palette').hidden = true; if (control.dataset.mark) control.closest('.ec-tb-pop').querySelector('i').style.background = control.dataset.mark; return true; }
+  if (control.matches('[data-font]')) { if (control.value) exec('fontName', control.value); return true; }
+  if (control.matches('[data-size]')) {
+    if (!control.value) return false;
+    exec('styleWithCSS', false); exec('fontSize', '7'); exec('styleWithCSS', true);
+    for (const f of ed.querySelectorAll('font[size="7"]')) { const sp = document.createElement('span'); sp.style.fontSize = control.value + 'px'; while (f.firstChild) sp.appendChild(f.firstChild); f.replaceWith(sp); }
+    for (const sp of ed.querySelectorAll('span[style*="xxx-large"]')) sp.style.fontSize = control.value + 'px';
+    return true;
+  }
+  const cmd = control.dataset.cmd;
+  if (cmd === 'link') {
+    const sel = getSelection(), range = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+    const url = await ask({title: 'Ajouter un lien', body: '<label class="ec-field">Adresse<input name="url" autofocus placeholder="https://… ou mailto:…"></label>', actions: [{label: 'Annuler', value: null}, {label: 'Ajouter', value: f => f.elements.url.value.trim(), kind: 'primary'}]});
+    ed.focus(); if (range) { sel.removeAllRanges(); sel.addRange(range); }
+    if (url && /^(https?:|mailto:|tel:)/i.test(url)) exec('createLink', url); else if (url) notice('Le lien doit commencer par https://, mailto: ou tel:.');
+    return true;
+  }
+  if (cmd === 'indent' || cmd === 'outdent') exec('styleWithCSS', false);
+  exec(cmd);
+  if (cmd === 'removeFormat') exec('unlink');
+  syncToolbar(ed);
+  return true;
+}
+document.addEventListener('pointerdown', e => { if (!e.target.closest('.ec-tb-pop')) for (const p of document.querySelectorAll('.ec-palette:not([hidden])')) p.hidden = true; }, true);
 function renderMessages() {
   const s = S.settings, k = ui.kind, l = ui.lang, t = S.templates[k + ':' + l] || M.defaultTemplate(k, l);
   const isDefault = JSON.stringify(t) === JSON.stringify(M.defaultTemplate(k, l));
@@ -499,6 +622,7 @@ panes.messages.addEventListener('input', e => {
   if (e.target.matches('[data-template-subject]')) { const key = ui.kind + ':' + ui.lang, v = e.target.value; clearTimeout(subjectTimer); subjectTimer = setTimeout(() => { mutation(s => { const t = s.templates[key] || M.defaultTemplate(ui.kind, ui.lang); s.templates[key] = {...t, subject: v}; }, null, {skip: ['messages']}); syncResetButton(); }, 400); }
 });
 panes.messages.addEventListener('focusout', e => { if (e.target.matches('[data-rich]')) commitRich(e.target); });
+panes.messages.addEventListener('change', async e => { const c = e.target.closest('.ec-toolbar [data-font], .ec-toolbar [data-size]'); if (!c) return; const target = $(`[data-rich="${c.closest('[data-toolbar]').dataset.toolbar}"]`, panes.messages); if (await runToolbar(c, target)) commitRich(target); });
 panes.messages.addEventListener('paste', e => {
   if (!e.target.closest('[data-rich]')) return;
   e.preventDefault();
@@ -513,7 +637,7 @@ panes.messages.addEventListener('change', e => {
 });
 let lastRich = null;
 panes.messages.addEventListener('focusin', e => { const r = e.target.closest('[data-rich]'); if (r) lastRich = r; });
-panes.messages.addEventListener('mousedown', e => { if (e.target.closest('.ec-toolbar,[data-insert]')) e.preventDefault(); });
+panes.messages.addEventListener('mousedown', e => { if (e.target.closest('.ec-toolbar,[data-insert]') && !e.target.closest('select')) e.preventDefault(); });
 panes.messages.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.kind) { flushRich(); ui.kind = b.dataset.kind; saveUi(); renderMessages(); return; }
@@ -521,15 +645,7 @@ panes.messages.addEventListener('click', async e => {
   const bar = b.closest('[data-toolbar]');
   if (bar) {
     const target = $(`[data-rich="${bar.dataset.toolbar}"]`, panes.messages);
-    if (document.activeElement !== target && lastRich !== target) { target.focus(); }
-    if (b.dataset.color) document.execCommand('foreColor', false, b.dataset.color);
-    else if (b.dataset.cmd === 'link') {
-      const sel = window.getSelection(), range = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
-      const url = await ask({title: 'Ajouter un lien', body: '<label class="ec-field">Adresse<input name="url" autofocus placeholder="https://… ou mailto:…"></label>', actions: [{label: 'Annuler', value: null}, {label: 'Ajouter', value: f => f.elements.url.value.trim(), kind: 'primary'}]});
-      target.focus(); if (range) { sel.removeAllRanges(); sel.addRange(range); }
-      if (url && /^(https?:|mailto:|tel:)/i.test(url)) document.execCommand('createLink', false, url); else if (url) notice('Le lien doit commencer par https://, mailto: ou tel:.');
-    } else document.execCommand(b.dataset.cmd, false, null);
-    commitRich(target); return;
+    if (await runToolbar(b, target)) commitRich(target); return;
   }
   if (b.dataset.insert) {
     const target = lastRich && lastRich.isConnected && lastRich.dataset.rich === 'template' ? lastRich : $('[data-rich="template"]', panes.messages);
@@ -544,6 +660,7 @@ function flushRich() { const el = $('[data-rich]:focus', panes.messages) || (las
 
 // ---------- 4 · Envoi ----------
 const CHANNELS = [['email', 'Confirmations'], ['reminder', 'Rappels'], ['eb', 'e-Bichelchen']].filter(([c]) => !DEMO || c !== 'eb');
+function reminderRule() { const d = S.settings.reminderDays; return `${d === 0 ? 'le jour même' : d === 1 ? 'la veille' : d + ' jours avant'} à ${S.settings.reminderTime}`; }
 // Vue d’ensemble : une ligne par contact, une colonne par envoi (confirmation, rappel, e-Bichelchen).
 function renderSend() {
   const now = new Date();
@@ -554,7 +671,7 @@ function renderSend() {
   if (unplaced.length) notes.push(`<p class="ec-note ec-warn">${unplaced.length} élève${unplaced.length > 1 ? 's n’ont' : ' n’a'} pas encore de rendez-vous : ${unplaced.slice(0, 4).map(s => esc(s.name)).join(', ')}${unplaced.length > 4 ? '…' : ''}.</p>`);
   if (DEMO) notes.push('<p class="ec-note"><strong>Démonstration</strong> · La connexion et l’envoi sont simulés : aucun e-mail ne part, la classe est fictive. Touchez une case pour voir le message et le modifier pour cet élève.</p>');
   else if (DIRECT) notes.push('<p class="ec-note">Touchez une case pour voir le message et le modifier pour cet élève. Les e-mails partent de votre boîte education.lu, avec la mise en forme et le logo. Un rappel attend dans votre « Boîte d’envoi » jusqu’au moment affiché ; pour l’annuler, supprimez-le là.</p>');
-  else notes.push(`<p class="ec-note">Touchez une case pour voir le message et le modifier pour cet élève. ${S.settings.mailClient === 'outlook' ? '« Ouvrir » le prépare dans Outlook sur le web ; il ne reste qu’à cliquer sur Envoyer. Pour les rappels, choisissez « Planifier l’envoi » à côté de « Envoyer ».' : '« Ouvrir » le prépare dans votre application de messagerie.'}</p>`);
+  else notes.push(`<p class="ec-note">Touchez une case pour voir le message, le modifier pour cet élève ou l’ouvrir dans ${S.settings.mailClient === 'outlook' ? 'Outlook' : 'votre messagerie'}.</p>`);
   if (DEMO && lists.email.length && !demoPreviewed.has('all')) { demoPreviewed.add('all'); expanded.clear(); expanded.add(lists.email[0].id); }
   const byStudent = new Map();
   for (const [c] of CHANNELS) for (const e of lists[c]) { if (!byStudent.has(e.student.id)) byStudent.set(e.student.id, {student: e.student, appointment: e.appointment, contacts: new Map(), eb: null}); const g = byStudent.get(e.student.id); if (c === 'eb') g.eb = e; else { const key = e.id.split(':')[3]; if (!g.contacts.has(key)) g.contacts.set(key, {}); g.contacts.get(key)[c] = e; } }
@@ -566,7 +683,7 @@ function renderSend() {
     const sent = M.isSent(S, e), open = expanded.has(e.id), failed = !sent && sendErrors.has(e.id);
     const due = c === 'reminder' ? M.reminderDueAt(e.appointment, S.settings) : null, late = !sent && due && due < now;
     const bad = c !== 'eb' && !e.recipients.every(M.validEmail);
-    const label = sent ? `${icon('check')}${c === 'reminder' && DIRECT ? 'programmé' : c === 'eb' ? 'copié' : 'envoyé'}` : failed ? `${icon('close')}échec` : bad ? 'adresse ?' : due ? `${icon('clock')}${late ? 'dépassé' : esc(M.formatDateShort(M.isoDate(due)) + ' · ' + M.formatTime(due.getHours() * 60 + due.getMinutes()))}` : c === 'eb' ? 'à copier' : 'à envoyer';
+    const label = sent ? `${icon('check')}${c === 'reminder' && DIRECT ? 'programmé' : c === 'eb' ? 'copié' : 'envoyé'}` : failed ? `${icon('close')}échec` : bad ? 'adresse ?' : due ? `${icon('clock')}${late ? 'dépassé' : esc(M.formatDateShort(M.isoDate(due)).replace(/^\S+ /, '') + ' · ' + M.formatTime(due.getHours() * 60 + due.getMinutes()))}` : c === 'eb' ? 'à copier' : 'à envoyer';
     const pick = DIRECT && c !== 'eb' && !bad && !sent ? `<label class="ec-pick" title="Inclure dans l’envoi"><input type="checkbox" data-demo-pick${demoPicked(e, sent) ? ' checked' : ''}${demoBusy ? ' disabled' : ''}></label>` : '';
     return `<td class="ec-cell${sent ? ' ec-is-sent' : ''}${failed || bad ? ' ec-send-failed' : ''}${late ? ' ec-cell-late' : ''}" data-entry="${esc(e.id)}"${c === 'eb' ? ` rowspan="ROWS"` : ''}><div class="ec-cell-in">${pick}<button type="button" class="ec-status" data-preview aria-expanded="${open}" title="Aperçu et modification de ce message">${label}<span class="ec-status-eye">${icon('eye')}</span></button></div></td>`;
   };
@@ -589,8 +706,8 @@ function renderSend() {
       const ct = contacts[i];
       const ref = ct?.email || ct?.reminder;
       const head = i === 0 ? `<td class="ec-who" rowspan="${n}"><strong>${esc(g.student.name)}</strong></td>` : '';
-      const who = ref ? `<td class="ec-contact"><small>${esc(ref.contactLabel)} · ${M.LANGUAGE_SHORT[ref.language]}</small><span>${esc(ref.recipients[0] || '')}</span></td>` : '<td class="ec-contact ec-muted"><small>Pas d’adresse e-mail</small></td>';
-      const when = i === 0 ? `<td class="ec-when" rowspan="${n}">${esc(M.formatDateShort(g.appointment.date))}<small>${M.formatTime(g.appointment.startMinutes)}</small></td>` : '';
+      const who = ref ? `<td class="ec-contact" title="${esc(ref.contactLabel)}"><span class="ec-lang-tag">${M.LANGUAGE_SHORT[ref.language]}</span><span>${esc(ref.recipients[0] || '')}</span></td>` : '<td class="ec-contact ec-muted">Pas d’adresse e-mail</td>';
+      const when = i === 0 ? `<td class="ec-when" rowspan="${n}">${esc(M.formatDateShort(g.appointment.date))} · ${M.formatTime(g.appointment.startMinutes)}</td>` : '';
       const eb = hasEb && i === 0 ? cell(g.eb, 'eb').replace('rowspan="ROWS"', `rowspan="${n}"`) : '';
       rows.push(`<tr class="${i === n - 1 ? 'ec-group-end' : ''}">${head}${who}${when}${cell(ct?.email, 'email')}${cell(ct?.reminder, 'reminder')}${eb}</tr>`);
     }
@@ -599,12 +716,13 @@ function renderSend() {
   }).join('');
   const colHead = (c, title) => {
     const [done, total] = count(c);
-    if (c === 'eb') return `<th class="ec-col"><span>${title}</span><small>${done}/${total} copiés</small></th>`;
+    const bar = `<div class="ec-progress" title="${done} sur ${total}"><i style="width:${total ? Math.round(done / total * 100) : 0}%"></i></div>`;
+    if (c === 'eb') return `<th class="ec-col"><span>${title}</span><small>${done}/${total} copiés</small>${bar}</th>`;
     const pending = lists[c].filter(e => !M.isSent(S, e) && e.recipients.every(M.validEmail)).length;
-    if (!DIRECT) return `<th class="ec-col"><span>${title}</span><small>${done}/${total}</small>${pending ? `<button type="button" class="ec-link" data-batch="${c}" title="Envoyer tout avec Power Automate">Tout envoyer…</button>` : ''}</th>`;
+    if (!DIRECT) return `<th class="ec-col"><span>${title}</span><small>${done}/${total}${c === 'reminder' ? ` · ${esc(reminderRule())}` : ''}</small>${bar}${pending ? `<button type="button" class="ec-link" data-batch="${c}" title="Envoyer tout avec Power Automate">Tout envoyer…</button>` : ''}</th>`;
     const picked = lists[c].filter(e => e.recipients.every(M.validEmail) && demoPicked(e, M.isSent(S, e))).length;
     const all = lists[c].length && lists[c].every(e => !e.recipients.every(M.validEmail) || demoPicked(e, M.isSent(S, e)));
-    return `<th class="ec-col"><span>${title}</span><small>${done}/${total}</small><div class="ec-col-act"><label class="ec-pick" title="Tout sélectionner"><input type="checkbox" data-demo-all="${c}"${all ? ' checked' : ''}${demoBusy ? ' disabled' : ''}></label><button type="button" class="ec-button ec-primary ec-small" data-batch="${c}"${picked && msName() && !demoBusy ? '' : ' disabled'}${msName() ? '' : ' title="Connectez-vous d’abord"'}>${icon('send')}${c === 'reminder' ? 'Programmer' : 'Envoyer'} ${picked || ''}</button></div></th>`;
+    return `<th class="ec-col"><span>${title}</span><small>${done}/${total}${c === 'reminder' ? ` · ${esc(reminderRule())}` : ''}</small>${bar}<div class="ec-col-act"><label class="ec-pick" title="Tout sélectionner"><input type="checkbox" data-demo-all="${c}"${all ? ' checked' : ''}${demoBusy ? ' disabled' : ''}></label><button type="button" class="ec-button ec-primary ec-small" data-batch="${c}"${picked && msName() && !demoBusy ? '' : ' disabled'}${msName() ? '' : ' title="Connectez-vous d’abord"'}>${icon('send')}${c === 'reminder' ? 'Programmer' : 'Envoyer'} ${picked || ''}</button></div></th>`;
   };
   const table = groups.length ? `<div class="ec-matrix-wrap"><table class="ec-matrix"><thead><tr><th>Élève</th><th>Contact</th><th>Rendez-vous</th>${colHead('email', 'Confirmation')}${colHead('reminder', 'Rappel')}${hasEb ? colHead('eb', 'e-Bichelchen') : ''}</tr></thead><tbody>${body}</tbody></table></div>`
     : `<div class="ec-empty ec-empty-small"><p>${S.appointments.length ? 'Aucun rendez-vous à venir.' : 'Placez d’abord les rendez-vous dans le calendrier.'}</p></div>`;
@@ -791,18 +909,9 @@ function saveEdit(e) {
   editing = null;
   mutation(s => { s.messageOverrides[key] = {subject, deltaJson: delta}; }, `Message modifié pour ${e.student.name}.`) || renderSend();
 }
-panes.send.addEventListener('mousedown', e => { if (e.target.closest('.ec-toolbar')) e.preventDefault(); });
-async function sendToolbar(b) {
-  const target = $('[data-rich-ov]', panes.send); if (!target) return;
-  if (document.activeElement !== target) target.focus();
-  if (b.dataset.color) document.execCommand('foreColor', false, b.dataset.color);
-  else if (b.dataset.cmd === 'link') {
-    const sel = getSelection(), range = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
-    const url = await ask({title: 'Ajouter un lien', body: '<label class="ec-field">Adresse<input name="url" autofocus placeholder="https://… ou mailto:…"></label>', actions: [{label: 'Annuler', value: null}, {label: 'Ajouter', value: f => f.elements.url.value.trim(), kind: 'primary'}]});
-    target.focus(); if (range) { sel.removeAllRanges(); sel.addRange(range); }
-    if (url && /^(https?:|mailto:|tel:)/i.test(url)) document.execCommand('createLink', false, url); else if (url) notice('Le lien doit commencer par https://, mailto: ou tel:.');
-  } else document.execCommand(b.dataset.cmd, false, null);
-}
+panes.send.addEventListener('mousedown', e => { if (e.target.closest('.ec-toolbar') && !e.target.closest('select')) e.preventDefault(); });
+async function sendToolbar(b) { const target = $('[data-rich-ov]', panes.send); if (target) await runToolbar(b, target); }
+panes.send.addEventListener('change', e => { const c = e.target.closest('.ec-toolbar [data-font], .ec-toolbar [data-size]'); if (c) sendToolbar(c); });
 panes.send.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.channel) { ui.channel = b.dataset.channel; saveUi(); renderSend(); return; }
