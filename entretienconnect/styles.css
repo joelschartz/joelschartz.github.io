@@ -350,3 +350,12 @@ body{background:#eceff2}
 .ec-status-eye{display:inline-flex;margin-left:3px;padding-left:7px;border-left:1px solid var(--line);opacity:.75}
 .ec-cell.ec-is-sent .ec-status-eye{border-left-color:color-mix(in srgb,var(--good) 30%,transparent)}
 .ec-cell.ec-send-failed .ec-status-eye,.ec-cell.ec-cell-late .ec-status-eye{border-left-color:color-mix(in srgb,var(--warn) 30%,transparent)}
+/* E3.2 · modification en place */
+.ec-preview-editing{border-color:var(--blue)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 14%,transparent)}
+.ec-subject-edit{display:flex;align-items:center;gap:10px}
+.ec-subject-edit input{flex:1;font:inherit;font-weight:600;font-size:13.5px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
+.ec-preview-editing .ec-editor{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+.ec-preview-editing .ec-editor .ec-toolbar{border-bottom:1px solid var(--line)}
+.ec-preview-editing .ec-rich.ec-preview-body{border:0;border-radius:0;min-height:160px;outline:none}
+.ec-sig-preview{margin-top:10px;padding:10px 16px;border:1px dashed var(--line);border-radius:10px;background:#fff;color:#1d1d1f;font-size:13px;opacity:.75}
+.ec-sig-preview>span{display:block;font-size:11px;color:var(--muted);margin-bottom:4px;font-family:inherit}

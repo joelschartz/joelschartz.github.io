@@ -1,8 +1,8 @@
 // EntretienConnect (web) · grande surface de travail : Élèves · Calendrier · Messages · Envoi.
-import * as M from './model.mjs?v=E3.1';
-import * as Auth from './auth.mjs?v=E3.1';
+import * as M from './model.mjs?v=E3.2';
+import * as Auth from './auth.mjs?v=E3.2';
 
-export const APP_VERSION = 'E3.1';
+export const APP_VERSION = 'E3.2';
 const root = document.getElementById('ec-app');
 const $ = (s, el = root) => el.querySelector(s);
 const $$ = (s, el = root) => [...el.querySelectorAll(s)];
@@ -571,6 +571,7 @@ function renderSend() {
     return `<td class="ec-cell${sent ? ' ec-is-sent' : ''}${failed || bad ? ' ec-send-failed' : ''}${late ? ' ec-cell-late' : ''}" data-entry="${esc(e.id)}"${c === 'eb' ? ` rowspan="ROWS"` : ''}><div class="ec-cell-in">${pick}<button type="button" class="ec-status" data-preview aria-expanded="${open}" title="Aperçu et modification de ce message">${label}<span class="ec-status-eye">${icon('eye')}</span></button></div></td>`;
   };
   const preview = e => {
+    if (editing === e.id) return editorRow(e, cols);
     const msg = M.renderMessage(S, {kind: e.kind, student: e.student, appointment: e.appointment, language: e.language});
     const sent = M.isSent(S, e), c = e.channel, kindLabel = c === 'email' ? 'Confirmation' : c === 'reminder' ? 'Rappel' : 'e-Bichelchen';
     const acts = [];
@@ -757,15 +758,50 @@ ${reminder ? '<p class="ec-note">Chaque rappel part au moment prévu : le flux a
   if (!res) return;
   mutation(s => { for (const id of ids) { const e = entryById(id); if (e) M.setSent(s, e, true); } }, `${n} message${plural} marqué${plural} comme envoyé${plural}.`);
 }
-async function editOverride(e) {
-  const m = M.renderMessage(S, {kind: e.kind, student: e.student, appointment: e.appointment, language: e.language});
-  const cur = S.messageOverrides[m.key];
+// Modification pour un élève : directement dans l’aperçu, avec la même barre de mise en forme que les modèles.
+let editing = null;
+function overrideHtml(e) {
+  const key = M.overrideKey(e.channel, e.student.id, e.appointment.id, e.language), cur = S.messageOverrides[key];
+  if (cur) return M.htmlFromDelta(cur.deltaJson, {wrap: false});
   const t = S.templates[e.kind + ':' + e.language] || M.defaultTemplate(e.kind, e.language);
   const values = M.placeholderValues(e.student, e.appointment, S.settings, e.language);
-  const bodyHtml = cur ? M.htmlFromDelta(cur.deltaJson, {wrap: false}) : M.htmlFromOps(M.decodeOps(t.deltaJson).map(o => typeof o.insert === 'string' ? {...o, insert: M.fillPlaceholders(o.insert, values)} : o), {wrap: false});
-  const res = await ask({wide: true, title: `Message pour ${e.student.name}`, body: `<p class="ec-muted">Ce texte remplace le modèle seulement pour cet élève (${M.LANGUAGE_LABELS[e.language]}). La signature s’ajoute ensuite.</p><label class="ec-field">Objet<input name="subject" value="${esc(m.subject)}"></label><div class="ec-editor"><div class="ec-rich" contenteditable="true" data-override-body>${bodyHtml}</div></div>`, actions: [{label: 'Annuler', value: null}, {label: 'Enregistrer', value: f => ({subject: f.elements.subject.value, delta: JSON.stringify(opsFromEditor(f.querySelector('[data-override-body]')))}), kind: 'primary'}]});
-  if (!res) return;
-  mutation(s => { s.messageOverrides[m.key] = {subject: res.subject, deltaJson: res.delta}; }, 'Texte modifié pour cet élève.');
+  return M.htmlFromOps(M.decodeOps(t.deltaJson).map(o => typeof o.insert === 'string' ? {...o, insert: M.fillPlaceholders(o.insert, values)} : o), {wrap: false});
+}
+function editorRow(e, cols) {
+  const msg = M.renderMessage(S, {kind: e.kind, student: e.student, appointment: e.appointment, language: e.language});
+  const kindLabel = e.channel === 'email' ? 'Confirmation' : e.channel === 'reminder' ? 'Rappel' : 'e-Bichelchen';
+  const sig = e.kind === 'eb' ? '' : M.htmlFromOps(M.signatureOps(S, e.language), {wrap: false}).replace(/(<br>)+$/, '');
+  const logo = e.kind !== 'eb' && S.settings.useLogo && S.settings.logoDataUrl ? `<br><img src="${esc(S.settings.logoDataUrl)}" alt="" style="max-height:60px;max-width:220px">` : '';
+  return `<tr class="ec-preview-row"><td colspan="${cols}"><div class="ec-preview ec-preview-editing" data-preview-of="${esc(e.id)}"><div class="ec-preview-meta"><strong>Modifier · ${kindLabel}</strong> · ${esc(e.student.name)} · ${esc(e.contactLabel)} · ${M.LANGUAGE_SHORT[e.language]}<span class="ec-grow"></span><span class="ec-muted">seulement pour ce message</span></div>
+<label class="ec-preview-subject ec-subject-edit"><span>Objet</span><input data-ov-subject value="${esc(msg.subject)}"></label>
+<div class="ec-editor">${toolbar('override')}<div class="ec-rich ec-preview-body" contenteditable="true" data-rich-ov>${overrideHtml(e)}</div></div>
+${sig ? `<div class="ec-sig-preview"><span>Signature, ajoutée automatiquement</span><div>${sig}${logo}</div></div>` : ''}
+<div class="ec-preview-actions">${msg.overridden ? '<button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : ''}<span class="ec-grow"></span><button type="button" class="ec-button" data-edit-cancel>Annuler</button><button type="button" class="ec-button ec-primary" data-edit-save>${icon('check')}Enregistrer</button></div></div></td></tr>`;
+}
+function startEdit(e) {
+  editing = e.id; expanded.clear(); expanded.add(e.id); renderSend();
+  const el = $('[data-rich-ov]', panes.send); if (!el) return;
+  el.focus(); const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+}
+function saveEdit(e) {
+  const el = $('[data-rich-ov]', panes.send), subject = $('[data-ov-subject]', panes.send)?.value ?? '';
+  if (!el) return;
+  const key = M.overrideKey(e.channel, e.student.id, e.appointment.id, e.language);
+  const delta = JSON.stringify(opsFromEditor(el));
+  editing = null;
+  mutation(s => { s.messageOverrides[key] = {subject, deltaJson: delta}; }, `Message modifié pour ${e.student.name}.`) || renderSend();
+}
+panes.send.addEventListener('mousedown', e => { if (e.target.closest('.ec-toolbar')) e.preventDefault(); });
+async function sendToolbar(b) {
+  const target = $('[data-rich-ov]', panes.send); if (!target) return;
+  if (document.activeElement !== target) target.focus();
+  if (b.dataset.color) document.execCommand('foreColor', false, b.dataset.color);
+  else if (b.dataset.cmd === 'link') {
+    const sel = getSelection(), range = sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+    const url = await ask({title: 'Ajouter un lien', body: '<label class="ec-field">Adresse<input name="url" autofocus placeholder="https://… ou mailto:…"></label>', actions: [{label: 'Annuler', value: null}, {label: 'Ajouter', value: f => f.elements.url.value.trim(), kind: 'primary'}]});
+    target.focus(); if (range) { sel.removeAllRanges(); sel.addRange(range); }
+    if (url && /^(https?:|mailto:|tel:)/i.test(url)) document.execCommand('createLink', false, url); else if (url) notice('Le lien doit commencer par https://, mailto: ou tel:.');
+  } else document.execCommand(b.dataset.cmd, false, null);
 }
 panes.send.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -777,12 +813,16 @@ panes.send.addEventListener('click', e => {
   const id = row?.dataset.entry || row?.dataset.previewOf; if (!id) return;
   const entry = entryById(id); if (!entry) return;
   if (b.hasAttribute('data-toggle-sent')) { const v = !M.isSent(S, entry); mutation(s => { const fresh = entryById(id); if (fresh) M.setSent(s, fresh, v); }); return; }
-  if (b.hasAttribute('data-preview')) { const was = expanded.has(id); expanded.clear(); if (!was) expanded.add(id); renderSend(); return; }
+  if (b.hasAttribute('data-preview')) { const was = expanded.has(id); editing = null; expanded.clear(); if (!was) expanded.add(id); renderSend(); return; }
   if (b.hasAttribute('data-copy')) { copyMessage(entry); return; }
   if (b.hasAttribute('data-fail-reason')) { notice(`${entry.recipients.join(', ')} : ${sendErrors.get(entry.id) || 'échec'}`); return; }
   if (b.hasAttribute('data-open-mail')) { openMail(entry); return; }
-  if (b.hasAttribute('data-edit-override')) { editOverride(entry); return; }
-  if (b.hasAttribute('data-reset-override')) { const key = M.overrideKey(entry.channel, entry.student.id, entry.appointment.id, entry.language); mutation(s => { delete s.messageOverrides[key]; }, 'Le modèle s’applique de nouveau.'); }
+  if (b.hasAttribute('data-edit-override')) { startEdit(entry); return; }
+  if (b.hasAttribute('data-edit-cancel')) { editing = null; renderSend(); return; }
+  if (b.hasAttribute('data-edit-save')) { saveEdit(entry); return; }
+  const bar = b.closest('[data-toolbar]');
+  if (bar) { sendToolbar(b); return; }
+  if (b.hasAttribute('data-reset-override')) { editing = null; const key = M.overrideKey(entry.channel, entry.student.id, entry.appointment.id, entry.language); mutation(s => { delete s.messageOverrides[key]; }, 'Le modèle s’applique de nouveau.'); }
 });
 panes.send.addEventListener('change', e => {
   if (e.target.matches('[data-demo-pick]')) { const entry = entryById(e.target.closest('[data-entry]').dataset.entry); if (!entry) return; const sent = M.isSent(S, entry); if (sent) { if (e.target.checked) demoOn.add(entry.id); else demoOn.delete(entry.id); } else if (e.target.checked) demoOff.delete(entry.id); else demoOff.add(entry.id); renderSend(); return; }
