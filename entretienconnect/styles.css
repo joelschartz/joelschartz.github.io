@@ -58,7 +58,7 @@ body{background:#eceff2}
 .ec-pane{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:22px 24px 24px;box-shadow:0 1px 2px var(--shadow),0 10px 40px -18px var(--shadow);cursor:auto;min-width:640px}
 .ec-pane[data-pane="students"]{width:1120px}
 .ec-pane[data-pane="messages"]{width:1120px}
-.ec-pane[data-pane="send"]{width:980px}
+.ec-pane[data-pane="send"]{width:1120px}
 .ec-pane-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px}
 .ec-pane-head h2{margin:0;font-size:22px;line-height:1.2;font-weight:600;letter-spacing:-.3px;display:flex;align-items:baseline;gap:8px}
 .ec-pane-head h2 button{border:0;background:transparent;padding:0;font:inherit;letter-spacing:inherit}
@@ -308,3 +308,42 @@ body{background:#eceff2}
 #ec-app .ec-pane label{cursor:default}
 #ec-app .ec-pane label:has(input[type=checkbox]){cursor:pointer}
 .ec-chip{touch-action:none}
+/* E3.0 · envoi : vue d’ensemble en tableau */
+.ec-matrix-wrap{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--paper)}
+.ec-matrix{width:100%;border-collapse:collapse;font-size:13.5px}
+.ec-matrix thead th{position:sticky;top:0;background:var(--soft);text-align:left;font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.ec-matrix th.ec-col{min-width:170px}
+.ec-matrix th.ec-col>span{display:block;color:var(--ink);font-size:12.5px;letter-spacing:0;text-transform:none}
+.ec-matrix th.ec-col>small{display:block;font-weight:500;letter-spacing:0;text-transform:none;margin-top:1px}
+.ec-matrix th .ec-link{font-size:12px;letter-spacing:0;text-transform:none;margin-top:4px}
+.ec-col-act{display:flex;align-items:center;gap:6px;margin-top:6px}
+.ec-col-act .ec-pick{width:24px;height:24px}
+.ec-button.ec-small{padding:5px 10px;font-size:12.5px;min-height:30px}
+.ec-matrix td{padding:7px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+.ec-matrix tr.ec-group-end>td,.ec-matrix td[rowspan]{border-bottom:1px solid var(--line)}
+.ec-matrix tbody tr:not(.ec-group-end)>td:not([rowspan]){border-bottom-color:color-mix(in srgb,var(--line) 45%,transparent)}
+.ec-matrix td.ec-who{font-weight:600;white-space:nowrap}
+.ec-matrix td.ec-contact small{display:block;color:var(--muted);font-size:11.5px}
+.ec-matrix td.ec-contact span{font-size:13px;word-break:break-all}
+.ec-matrix td.ec-when{white-space:nowrap;font-size:13px}
+.ec-matrix td.ec-when small{display:block;color:var(--muted)}
+.ec-cell-in{display:flex;align-items:center;gap:4px}
+.ec-cell .ec-pick{width:24px;height:24px}
+.ec-status{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:4px 10px;font-size:12.5px;white-space:nowrap;color:var(--muted)!important}
+.ec-status svg{width:13px;height:13px;stroke-width:2.2}
+.ec-status:hover{border-color:var(--blue)}
+.ec-status[aria-expanded="true"]{border-color:var(--blue);box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 18%,transparent)}
+.ec-cell.ec-is-sent .ec-status{background:var(--good-soft);border-color:transparent;color:var(--good)!important;font-weight:600}
+.ec-cell.ec-send-failed .ec-status,.ec-cell.ec-cell-late .ec-status{background:var(--warn-soft);border-color:transparent;color:var(--warn)!important;font-weight:600}
+.ec-cell.ec-just-sent .ec-status{animation:ec-pop .35s ease}
+.ec-cell-none{color:var(--muted)}
+.ec-preview-row>td{background:var(--soft);padding:10px 12px 14px!important}
+.ec-preview-row .ec-preview{margin:0;background:var(--paper)}
+.ec-preview-meta{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);margin-bottom:8px}
+.ec-preview-meta strong{color:var(--ink)}
+.ec-preview-meta .ec-icon-button{margin-left:auto}
+.ec-preview-actions{flex-wrap:wrap}
+.ec-preview-actions .ec-grow{flex:1}
+.ec-fail-reason{display:inline-flex;align-items:center;gap:5px;color:var(--warn);font-size:12.5px}
+.ec-fail-reason svg{width:13px;height:13px}
+.ec-icon-button{display:inline-grid;place-items:center;width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:var(--muted)!important}.ec-icon-button:hover{background:var(--active)}.ec-icon-button svg{width:14px;height:14px}
