@@ -307,3 +307,4 @@ body{background:#eceff2}
 .ec-appt.ec-resize-hold .ec-resize::after{width:34px;margin-left:-17px;background:var(--blue);transition:all .4s ease}
 #ec-app .ec-pane label{cursor:default}
 #ec-app .ec-pane label:has(input[type=checkbox]){cursor:pointer}
+.ec-chip{touch-action:none}

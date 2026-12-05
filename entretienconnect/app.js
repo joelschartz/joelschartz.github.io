@@ -1,8 +1,8 @@
 // EntretienConnect (web) · grande surface de travail : Élèves · Calendrier · Messages · Envoi.
-import * as M from './model.mjs?v=E2.2';
-import * as Auth from './auth.mjs?v=E2.2';
+import * as M from './model.mjs?v=E2.3';
+import * as Auth from './auth.mjs?v=E2.3';
 
-export const APP_VERSION = 'E2.2';
+export const APP_VERSION = 'E2.3';
 const root = document.getElementById('ec-app');
 const $ = (s, el = root) => el.querySelector(s);
 const $$ = (s, el = root) => [...el.querySelectorAll(s)];
@@ -388,10 +388,15 @@ panes.calendar.addEventListener('pointerdown', e => {
   }
   const el = e.target.closest('[data-chip],[data-appt]'); if (!el) return;
   const kind = el.dataset.appt ? 'appt' : 'chip';
-  // Souris : un nom se déplace tout de suite. Doigt : appui long, pour que le glissement fasse défiler la surface.
-  if (mouse) { e.stopPropagation(); hold = {kind, el, x: e.clientX, y: e.clientY, pointerId: e.pointerId, mouse: true}; return; }
+  // Pastilles « À placer » : elles se saisissent tout de suite (souris et doigt).
+  if (kind === 'chip') {
+    if (mouse) { e.stopPropagation(); hold = {kind, el, x: e.clientX, y: e.clientY, pointerId: e.pointerId, mouse: true}; return; }
+    e.preventDefault(); startDrag(kind, el, e.clientX, e.clientY, e.pointerId, true); return;
+  }
+  // Rendez-vous déjà dans le calendrier : appui long ; bouger avant déplace la surface.
+  if (mouse) e.stopPropagation();
   el.classList.add('ec-holding');
-  hold = {kind, el, x: e.clientX, y: e.clientY, pointerId: e.pointerId, mouse: false, timer: setTimeout(() => { const h = hold; hold = null; if (h) { h.el.classList.remove('ec-holding'); startDrag(h.kind, h.el, h.x, h.y, h.pointerId, true); navigator.vibrate?.(10); } }, HOLD_MS)};
+  hold = {kind, el, x: e.clientX, y: e.clientY, pointerId: e.pointerId, mouse, timer: setTimeout(() => { const h = hold; hold = null; if (h) { h.el.classList.remove('ec-holding'); startDrag(h.kind, h.el, h.x, h.y, h.pointerId, !h.mouse); navigator.vibrate?.(10); } }, HOLD_MS)};
 }, true);
 document.addEventListener('pointermove', e => {
   if (resize && e.pointerId === resize.pointerId) {
@@ -404,7 +409,7 @@ document.addEventListener('pointermove', e => {
   }
   if (hold && e.pointerId === hold.pointerId) {
     const dist = Math.hypot(e.clientX - hold.x, e.clientY - hold.y);
-    if (hold.mouse && hold.kind !== 'resize') {
+    if (hold.mouse && hold.kind === 'chip') {
       if (dist > 4) { const h = hold; hold = null; startDrag(h.kind, h.el, h.x, h.y, h.pointerId, false); moveDrag(e.clientX, e.clientY); }
       return;
     }
