@@ -347,3 +347,6 @@ body{background:#eceff2}
 .ec-fail-reason{display:inline-flex;align-items:center;gap:5px;color:var(--warn);font-size:12.5px}
 .ec-fail-reason svg{width:13px;height:13px}
 .ec-icon-button{display:inline-grid;place-items:center;width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:var(--muted)!important}.ec-icon-button:hover{background:var(--active)}.ec-icon-button svg{width:14px;height:14px}
+.ec-status-eye{display:inline-flex;margin-left:3px;padding-left:7px;border-left:1px solid var(--line);opacity:.75}
+.ec-cell.ec-is-sent .ec-status-eye{border-left-color:color-mix(in srgb,var(--good) 30%,transparent)}
+.ec-cell.ec-send-failed .ec-status-eye,.ec-cell.ec-cell-late .ec-status-eye{border-left-color:color-mix(in srgb,var(--warn) 30%,transparent)}
