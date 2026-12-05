@@ -1,8 +1,8 @@
 // EntretienConnect (web) · grande surface de travail : Élèves · Calendrier · Messages · Envoi.
-import * as M from './model.mjs?v=E2.0';
-import * as Auth from './auth.mjs?v=E2.0';
+import * as M from './model.mjs?v=E2.1';
+import * as Auth from './auth.mjs?v=E2.1';
 
-export const APP_VERSION = 'E2.0';
+export const APP_VERSION = 'E2.1';
 const root = document.getElementById('ec-app');
 const $ = (s, el = root) => el.querySelector(s);
 const $$ = (s, el = root) => [...el.querySelectorAll(s)];
@@ -260,7 +260,7 @@ function renderCalendar() {
     return `<div class="ec-day" data-day="${d}"><header><div><strong>${esc(M.formatDayTitle(d))}</strong><small>${list.length} rendez-vous${end != null ? ` · fin ${M.formatTime(end)}` : ''}</small></div><button type="button" class="ec-icon-quiet" data-remove-date="${d}" aria-label="Retirer ce jour" title="Retirer ce jour">${icon('close')}</button></header><div class="ec-day-grid" data-day-grid="${d}" style="height:${hours}px;--q:${15 * PPM}px;--h:${60 * PPM}px">${list.map(apptBlock).join('')}</div></div>`;
   }).join('');
   const tray = S.students.length ? (waiting.length ? `<div class="ec-chips">${waiting.map(st => `<button type="button" class="ec-chip" data-chip="${esc(st.id)}" title="Glisser dans une journée">${esc(st.name || 'Sans nom')}</button>`).join('')}</div><p class="ec-muted">${TOUCH ? 'Maintenez un nom, puis glissez-le dans une journée.' : 'Glissez un nom dans une journée.'}</p>` : '<p class="ec-done">✓ Chaque élève a un rendez-vous.</p>') : '<p class="ec-muted">Ajoutez d’abord des élèves.</p>';
-  const actions = `<button type="button" class="ec-button" data-action="auto-place"${waiting.length && dates.length ? '' : ' disabled'} title="Placer les élèves restants dans les premiers créneaux libres, pause comprise">${icon('magic')}Placer automatiquement</button>`;
+  const actions = '';
   panes.calendar.innerHTML = paneHead('calendar', 'Calendrier', null, `${planned} rendez-vous${S.students.length ? ` · ${waiting.length} élève${waiting.length === 1 ? '' : 's'} à placer` : ''}`, actions)
     + `<div class="ec-cal-settings"><label>Début <select data-setting="startMinutes">${timeOptions(7 * 60, 20 * 60, 15, s.startMinutes)}</select></label><label>Fin <select data-setting="endMinutes">${timeOptions(8 * 60, 22 * 60, 15, s.endMinutes)}</select></label><label>Durée <select data-setting="defaultDuration">${numOptions([10, 15, 20, 25, 30, 40, 45, 60], s.defaultDuration, 'min')}</select></label><label>Pause <select data-setting="gapMinutes">${numOptions([0, 5, 10, 15], s.gapMinutes, 'min')}</select></label><label class="ec-check-label"><input type="checkbox" data-setting="allowWeekends"${s.allowWeekends ? ' checked' : ''}> Samedi et dimanche</label></div>`
     + `<div class="ec-cal-body"><aside class="ec-cal-side">${monthGrid()}<div class="ec-tray" data-tray><h3>À placer ${waiting.length ? `<small>${waiting.length}</small>` : ''}</h3>${tray}</div></aside>${dates.length ? `<div class="ec-days"><div class="ec-axis" style="height:${hours}px">${axis.join('')}</div>${days}</div>` : '<div class="ec-days-empty"><p>Choisissez les jours d’entretien dans le petit calendrier.</p></div>'}</div>`;
@@ -368,6 +368,7 @@ function endDrag(apply) {
   }
 }
 let resize = null, suppressClick = 0;
+const HOLD_MS = 450;
 panes.calendar.addEventListener('pointerdown', e => {
   if (e.button > 0 || drag || resize) return;
   const handle = e.target.closest('[data-resize]');
@@ -378,9 +379,11 @@ panes.calendar.addEventListener('pointerdown', e => {
     block.classList.add('ec-resizing'); return;
   }
   const el = e.target.closest('[data-chip],[data-appt]'); if (!el) return;
-  const kind = el.dataset.appt ? 'appt' : 'chip';
-  if (e.pointerType === 'mouse') { e.stopPropagation(); hold = {kind, el, x: e.clientX, y: e.clientY, pointerId: e.pointerId, mouse: true}; return; }
-  hold = {kind, el, x: e.clientX, y: e.clientY, pointerId: e.pointerId, timer: setTimeout(() => { const h = hold; hold = null; if (h) { startDrag(h.kind, h.el, h.x, h.y, h.pointerId, true); navigator.vibrate?.(10); } }, 380)};
+  const kind = el.dataset.appt ? 'appt' : 'chip', mouse = e.pointerType === 'mouse';
+  if (mouse) e.stopPropagation();
+  // Garder le doigt ou le bouton appuyé un instant pour saisir un nom ; bouger avant déplace la surface.
+  el.classList.add('ec-holding');
+  hold = {kind, el, x: e.clientX, y: e.clientY, pointerId: e.pointerId, mouse, timer: setTimeout(() => { const h = hold; hold = null; if (h) { h.el.classList.remove('ec-holding'); startDrag(h.kind, h.el, h.x, h.y, h.pointerId, !h.mouse); navigator.vibrate?.(10); } }, HOLD_MS)};
 }, true);
 document.addEventListener('pointermove', e => {
   if (resize && e.pointerId === resize.pointerId) {
@@ -393,9 +396,10 @@ document.addEventListener('pointermove', e => {
   }
   if (hold && e.pointerId === hold.pointerId) {
     const dist = Math.hypot(e.clientX - hold.x, e.clientY - hold.y);
-    if (hold.mouse && dist > 4) { const h = hold; hold = null; startDrag(h.kind, h.el, h.x, h.y, h.pointerId, false); moveDrag(e.clientX, e.clientY); }
-    else if (!hold.mouse && dist > 8) { clearTimeout(hold.timer); hold = null; }
-    return;
+    if (dist > (hold.mouse ? 5 : 8)) {
+      const h = hold; clearTimeout(h.timer); hold = null; h.el.classList.remove('ec-holding');
+      if (h.mouse) pan = {x: h.x, y: h.y, l: vp.scrollLeft, t: vp.scrollTop, id: h.pointerId, moved: false};
+    } else return;
   }
   if (drag && e.pointerId === drag.pointerId) { e.preventDefault(); moveDrag(e.clientX, e.clientY); }
 }, {passive: false});
@@ -406,11 +410,11 @@ document.addEventListener('pointerup', e => {
     if (r.duration !== r.a.durationMinutes) { if (r.ok) mutation(s => { const a = s.appointments.find(v => v.id === r.a.id); a.durationMinutes = r.duration; M.dropOverrides(s, a.id); }, `Durée : ${r.duration} minutes.`); else { notice('Ce rendez-vous chevaucherait le suivant ou dépasserait la fin.'); renderCalendar(); } }
     return;
   }
-  if (hold && e.pointerId === hold.pointerId) { clearTimeout(hold.timer); hold = null; }
+  if (hold && e.pointerId === hold.pointerId) { clearTimeout(hold.timer); hold.el.classList.remove('ec-holding'); hold = null; }
   if (drag && e.pointerId === drag.pointerId) endDrag(true);
 });
 document.addEventListener('pointercancel', e => {
-  if (hold && e.pointerId === hold.pointerId) { clearTimeout(hold.timer); hold = null; }
+  if (hold && e.pointerId === hold.pointerId) { clearTimeout(hold.timer); hold.el.classList.remove('ec-holding'); hold = null; }
   if (drag && e.pointerId === drag.pointerId && !drag.touch) endDrag(false);
 });
 document.addEventListener('touchend', e => { if (drag?.touch && !e.touches.length) endDrag(true); }, true);
@@ -759,7 +763,6 @@ root.addEventListener('click', async e => {
     case 'add-student': addStudent(); break;
     case 'csv': closeMenus(); $('[data-csv-file]').click(); break;
     case 'paste-names': closeMenus(); pasteNames(); break;
-    case 'auto-place': { let r; mutation(s => { r = M.autoPlace(s); }); notice(r.placed ? `${r.placed} élève${r.placed > 1 ? 's placés' : ' placé'}${r.missing ? ` · ${r.missing} sans place : ajoutez un jour ou élargissez la plage` : ''}.` : 'Plus de créneau libre : ajoutez un jour ou élargissez la plage horaire.'); break; }
     case 'reset-template': { const key = ui.kind + ':' + ui.lang; mutation(s => { s.templates[key] = M.defaultTemplate(ui.kind, ui.lang); }, 'Texte d’origine rétabli.'); break; }
     case 'logo': $('[data-logo-file]').click(); break;
     case 'remove-logo': mutation(s => { s.settings.logoDataUrl = ''; s.settings.useLogo = false; }, 'Logo retiré.'); break;

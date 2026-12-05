@@ -295,3 +295,10 @@ body{background:#eceff2}
 .ec-fail-tag{border:0;background:none;display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;color:var(--warn);padding:0 6px;cursor:pointer;color:var(--warn)!important}
 .ec-fail-tag svg{width:13px;height:13px;stroke-width:2.4}
 .ec-send-row.ec-send-failed{border-color:color-mix(in srgb,var(--warn) 45%,var(--line))}
+/* E2.1 · curseurs comme GrilleÉval : la surface se saisit partout, les champs gardent leur curseur */
+.ec-viewport,.ec-pane{cursor:grab}
+#ec-app .ec-pane :where(input,textarea,[contenteditable]){cursor:text}
+#ec-app .ec-pane :where(select,input[type=checkbox],input[type=color]){cursor:default}
+#ec-app .ec-pane :where(input[type=checkbox]){cursor:pointer}
+#ec-app .ec-chip,#ec-app .ec-appt{cursor:grab}
+.ec-holding{transform:scale(1.04);box-shadow:0 6px 18px -6px var(--shadow);transition:transform .45s ease,box-shadow .45s ease}
