@@ -763,3 +763,10 @@ details.ec-signature[open]>summary{margin-bottom:10px}
 .ec-status:hover .ec-status-eye,.ec-status[aria-expanded="true"] .ec-status-eye{opacity:1}
 .ec-hint-eye{display:flex;align-items:center;gap:8px;color:var(--muted)}
 .ec-hint-eye svg{width:15px;height:15px;flex:none;color:var(--blue)}
+
+/* ═════════ E4.6 · fenêtre étroite : l’aperçu en feuille ═════════ */
+.ec-sheet-backdrop{position:absolute;inset:0;z-index:24;background:rgba(29,29,31,.18);animation:ec-fade .18s ease}
+.ec-sheet-backdrop[hidden]{display:none}
+.ec-inspector.ec-inspector-sheet{left:50%;right:auto;top:16px;bottom:auto;max-height:calc(100% - 32px);width:min(560px,calc(100% - 32px))!important;transform:translateX(-50%);box-shadow:0 16px 48px rgba(0,0,0,.16)}
+.ec-inspector.ec-inspector-sheet .ec-preview-body{max-height:none;flex:0 1 auto}
+@keyframes ec-fade{from{opacity:0}}

@@ -1,8 +1,8 @@
 // EntretienConnect (web) · grande surface de travail : Élèves · Calendrier · Messages · Envoi.
-import * as M from './model.mjs?v=E4.5';
-import * as Auth from './auth.mjs?v=E4.5';
+import * as M from './model.mjs?v=E4.6';
+import * as Auth from './auth.mjs?v=E4.6';
 
-export const APP_VERSION = 'E4.5';
+export const APP_VERSION = 'E4.6';
 const root = document.getElementById('ec-app');
 const $ = (s, el = root) => el.querySelector(s);
 const $$ = (s, el = root) => [...el.querySelectorAll(s)];
@@ -748,7 +748,9 @@ function renderSend() {
 panes.messages.addEventListener('toggle', e => { if (e.target.matches?.('.ec-signature')) { ui.sigOpen = e.target.open; saveUi(); } }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !insp.hidden && !document.querySelector('dialog[open]')) { closeInspector(); } });
 // Aperçu à droite, hors du zoom : la liste ne bouge pas quand on ouvre un message.
-const insp = $('[data-inspector]');
+const insp = $('[data-inspector]'), sheetBack = $('[data-sheet-backdrop]');
+sheetBack.addEventListener('click', () => { if (!editing) closeInspector(); });
+addEventListener('resize', () => { if (!insp.hidden) renderInspector(); });
 let inspectorBuild = null;
 // Vue lointaine : un résumé lisible par carte, à la place des détails.
 function farSummary(name) {
@@ -782,16 +784,24 @@ function renderFar() {
 renderStudents = farAfter(renderStudents); renderCalendar = farAfter(renderCalendar); renderMessages = farAfter(renderMessages); renderSend = farAfter(renderSend);
 function renderInspector() {
   const id = [...expanded][0], e = id && entryById(id);
-  if (!e || !inspectorBuild) { insp.hidden = true; insp.innerHTML = ''; return; }
-  const scroll = insp.querySelector('.ec-preview-body')?.scrollTop || 0;
-  insp.innerHTML = inspectorBuild(e); insp.hidden = false; insp.style.width = inspectorWidth() + 'px';
+  if (!e || !inspectorBuild) { insp.hidden = true; insp.innerHTML = ''; sheetBack.hidden = true; return; }
+  const scroll = insp.querySelector('.ec-preview-body')?.scrollTop || 0, sheet = sheetMode();
+  insp.innerHTML = inspectorBuild(e); insp.hidden = false; insp.classList.toggle('ec-inspector-sheet', sheet); sheetBack.hidden = !sheet;
+  insp.style.width = sheet ? '' : inspectorWidth() + 'px';
   const body = insp.querySelector('.ec-preview-body'); if (body && editing !== e.id) body.scrollTop = scroll;
 }
 // Le tableau se range à gauche de l’aperçu pour rester entièrement visible.
+// Fenêtre étroite : le tableau ne tiendrait qu’en tout petit à côté de l’aperçu.
+// L’aperçu devient alors une feuille par-dessus le tableau, qui garde sa taille.
+const SHEET_MIN_ZOOM = .85;
+function sheetMode() {
+  const v = vp.getBoundingClientRect(), r = paneRect('send');
+  return !r || (v.width - inspectorWidth() - 48 - 32) / r.w < SHEET_MIN_ZOOM;
+}
 function besideInspector() {
+  if (sheetMode()) return;
   const v = vp.getBoundingClientRect(), r = paneRect('send'), free = v.width - inspectorWidth() - 48;
-  if (free < 360) return;
-  const z = Math.max(.5, Math.min(1, (free - 32) / r.w)), x = r.x - 24 / z;
+  const z = Math.min(1, (free - 32) / r.w), x = r.x - 24 / z;
   const y0 = (vp.scrollTop - view.oy) / view.zoom;
   camera(z, x, Math.max(r.y - 24 / z, y0));
 }
