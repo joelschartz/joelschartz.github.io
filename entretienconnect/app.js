@@ -1,8 +1,8 @@
 // EntretienConnect (web) · grande surface de travail : Élèves · Calendrier · Messages · Envoi.
-import * as M from './model.mjs?v=E4.0';
-import * as Auth from './auth.mjs?v=E4.0';
+import * as M from './model.mjs?v=E4.4';
+import * as Auth from './auth.mjs?v=E4.4';
 
-export const APP_VERSION = 'E4.0';
+export const APP_VERSION = 'E4.4';
 const root = document.getElementById('ec-app');
 const $ = (s, el = root) => el.querySelector(s);
 const $$ = (s, el = root) => [...el.querySelectorAll(s)];
@@ -32,7 +32,7 @@ const ui = Object.assign({kind: 'confirmation', lang: 'fr', channel: 'email', mo
 if (DEMO) { if (ui.channel === 'eb') ui.channel = 'email'; if (ui.kind === 'eb') ui.kind = 'confirmation'; }
 const expanded = new Set();
 let fileHandle = null, savedSig = null, storageOk = true;
-let view = {zoom: 1};
+let view = {zoom: 1, ox: 0, oy: 0};
 
 function demoSnapshot() {
   const s = M.emptySnapshot();
@@ -101,7 +101,7 @@ function ask({title, body = '', actions = [{label: 'OK', value: true, kind: 'pri
     (form.querySelector('[autofocus]') || form.querySelector('.ec-dialog-actions .ec-primary'))?.focus();
   });
 }
-function closeMenus(except) { for (const d of $$('details[open]')) if (d !== except && !d.matches('.ec-guide')) d.open = false; }
+function closeMenus(except) { for (const d of $$('details[open]')) if (d !== except && !d.matches('.ec-guide,.ec-signature')) d.open = false; }
 
 // ---------- Rendu ----------
 function render({skip = []} = {}) {
@@ -110,6 +110,7 @@ function render({skip = []} = {}) {
   if (!skip.includes('calendar')) renderCalendar();
   if (!skip.includes('messages')) renderMessages();
   if (!skip.includes('send')) renderSend();
+  renderFar();
   renderHeader();
   if (key) { const el = root.querySelector(`[data-focus="${CSS.escape(key)}"]`); if (el && el !== active) { el.focus({preventScroll: true}); try { if (selStart != null) el.setSelectionRange(selStart, selEnd); } catch {} } }
   requestAnimationFrame(applyZoom);
@@ -149,7 +150,7 @@ const icon = name => ({
 // ---------- 1 · Élèves ----------
 function renderStudents() {
   const n = S.students.length;
-  const actions = `<button type="button" class="ec-button" data-action="add-student">${icon('plus')}Élève</button><button type="button" class="ec-button" data-action="csv">${icon('import')}Importer CSV</button>${n > 1 ? `<details class="ec-menu ec-sort"><summary class="ec-button ec-icon" title="Trier de A à Z" aria-label="Trier les élèves">${icon('sort')}</summary><div class="ec-menu-panel"><button type="button" data-sort="first">Prénom (A–Z)</button><button type="button" data-sort="last">Nom de famille (A–Z)</button></div></details>` : ''}`;
+  const actions = `<button type="button" class="ec-button" data-action="csv">${icon('import')}Importer CSV</button><details class="ec-menu ec-sort"><summary class="ec-button ec-icon" title="Trier et réglages" aria-label="Trier et réglages">${icon('sort')}</summary><div class="ec-menu-panel">${n > 1 ? '<span class="ec-menu-label">Trier</span><button type="button" data-sort="first">Prénom (A–Z)</button><button type="button" data-sort="last">Nom de famille (A–Z)</button><hr>' : ''}<label class="ec-menu-field">Langue des nouveaux contacts ${langSelect('defaultLanguage', S.settings.defaultLanguage, 'defaultLanguage')}</label></div></details>`;
   if (!n) {
     panes.students.innerHTML = paneHead('students', 'Élèves', null, 'Les enfants et les adresses de leurs parents.', '') + `<div class="ec-empty"><h3>Commencez par la liste des élèves</h3><p>Un nom par élève, avec une ou deux adresses e-mail des parents et la langue de chaque contact.</p><div class="ec-empty-actions"><button type="button" class="ec-button ec-primary ec-large" data-action="csv">${icon('import')}Importer un fichier CSV</button><button type="button" class="ec-button ec-large" data-action="paste-names">Coller une liste de noms</button><button type="button" class="ec-button ec-large" data-action="add-student">${icon('plus')}Ajouter un élève</button></div><p class="ec-hint">Format CSV : <code>nom ; e-mail ; langue ; e-mail 2 ; langue 2</code> — la première ligne peut contenir les titres. Les langues : FR, DE, EN, LU.</p></div>`;
     return;
@@ -157,11 +158,11 @@ function renderStudents() {
   const rows = S.students.map((s, i) => {
     const a = M.appointmentFor(S, s.id);
     const bad1 = s.email1 && !M.validEmail(s.email1), bad2 = s.email2 && !M.validEmail(s.email2);
-    return `<tr data-student="${esc(s.id)}"><td class="ec-num">${i + 1}</td><td><input class="ec-name" data-field="name" data-focus="name:${esc(s.id)}" value="${esc(s.name)}" placeholder="Nom de l’élève" aria-label="Nom de l’élève" autocomplete="off" spellcheck="false"></td><td><input type="email" class="${bad1 ? 'ec-invalid' : ''}" data-field="email1" data-focus="email1:${esc(s.id)}" value="${esc(s.email1)}" placeholder="contact1@…" aria-label="E-mail du contact 1" autocomplete="off" autocapitalize="off" spellcheck="false"></td><td>${langSelect('lang1', s.lang1, 'lang1:' + s.id)}</td><td><input type="email" class="${bad2 ? 'ec-invalid' : ''}" data-field="email2" data-focus="email2:${esc(s.id)}" value="${esc(s.email2)}" placeholder="contact2@…" aria-label="E-mail du contact 2" autocomplete="off" autocapitalize="off" spellcheck="false"></td><td>${langSelect('lang2', s.lang2, 'lang2:' + s.id)}</td><td>${a ? `<button type="button" class="ec-appt-chip" data-goto-appt="${esc(a.id)}" title="Voir dans le calendrier">${esc(M.formatDateShort(a.date))} · ${M.formatTime(a.startMinutes)}</button>` : '<span class="ec-tag">à placer</span>'}</td><td><button type="button" class="ec-icon-quiet" data-remove-student="${esc(s.id)}" aria-label="Supprimer ${esc(s.name || 'cet élève')}" title="Supprimer">${icon('close')}</button></td></tr>`;
+    return `<tr data-student="${esc(s.id)}"><td class="ec-num">${i + 1}</td><td><input class="ec-name" data-field="name" data-focus="name:${esc(s.id)}" value="${esc(s.name)}" placeholder="Nom de l’élève" aria-label="Nom de l’élève" autocomplete="off" spellcheck="false"></td><td><input type="email" class="${bad1 ? 'ec-invalid' : ''}" data-field="email1" data-focus="email1:${esc(s.id)}" value="${esc(s.email1)}" placeholder="Adresse e-mail" aria-label="E-mail du contact 1" autocomplete="off" autocapitalize="off" spellcheck="false"></td><td>${langSelect('lang1', s.lang1, 'lang1:' + s.id)}</td><td><input type="email" class="${bad2 ? 'ec-invalid' : ''}" data-field="email2" data-focus="email2:${esc(s.id)}" value="${esc(s.email2)}" placeholder="Ajouter un contact" aria-label="E-mail du contact 2" autocomplete="off" autocapitalize="off" spellcheck="false"></td><td>${s.email2.trim() ? langSelect('lang2', s.lang2, 'lang2:' + s.id) : '<span class="ec-dash">—</span>'}</td><td>${a ? `<button type="button" class="ec-appt-chip" data-goto-appt="${esc(a.id)}" title="Voir dans le calendrier">${esc(M.formatDateShort(a.date))} · ${M.formatTime(a.startMinutes)}</button>` : '<span class="ec-tag">à placer</span>'}</td><td><button type="button" class="ec-icon-quiet" data-remove-student="${esc(s.id)}" aria-label="Supprimer ${esc(s.name || 'cet élève')}" title="Supprimer">${icon('close')}</button></td></tr>`;
   }).join('');
   const missing = S.students.filter(s => !s.email1.trim() && !s.email2.trim()).length;
   panes.students.innerHTML = paneHead('students', 'Élèves', n, missing ? `${missing} élève${missing > 1 ? 's' : ''} sans adresse e-mail` : 'Les enfants et les adresses de leurs parents.', actions)
-    + `<table class="ec-table ec-students"><thead><tr><th class="ec-num">#</th><th>Élève</th><th>Contact 1</th><th>Langue</th><th>Contact 2</th><th>Langue</th><th>Rendez-vous</th><th></th></tr></thead><tbody>${rows}</tbody></table><div class="ec-pane-foot"><button type="button" class="ec-button ec-quiet" data-action="add-student">${icon('plus')}Ajouter un élève</button><label class="ec-inline">Langue des nouveaux contacts ${langSelect('defaultLanguage', S.settings.defaultLanguage, 'defaultLanguage')}</label></div>`;
+    + `<table class="ec-table ec-students"><thead><tr><th class="ec-num"></th><th>Élève</th><th>Contact 1</th><th>Langue</th><th>Contact 2</th><th>Langue</th><th>Rendez-vous</th><th></th></tr></thead><tbody>${rows}</tbody></table><div class="ec-pane-foot"><button type="button" class="ec-add-row" data-action="add-student">${icon('plus')}Ajouter un élève</button></div>`;
 }
 panes.students.addEventListener('change', e => {
   const f = e.target.dataset.field; if (!f) return;
@@ -246,7 +247,7 @@ function monthGrid() {
 function apptBlock(a) {
   const st = S.students.find(s => s.id === a.studentId), top = (a.startMinutes - S.settings.startMinutes) * PPM, h = a.durationMinutes * PPM;
   const sentAll = ['email', 'reminder'].map(ch => { const list = M.sendEntries(S, ch, new Date(0)).filter(e => e.appointment.id === a.id); return list.length && list.every(e => M.isSent(S, e)); });
-  return `<div class="ec-appt${h < 38 ? ' ec-short' : ''}" data-appt="${esc(a.id)}" style="top:${top}px;height:${h}px" tabindex="0" role="button" aria-label="${esc(st?.name || '?')}, ${M.formatTime(a.startMinutes)}, ${a.durationMinutes} minutes"><span class="ec-appt-time">${M.formatTime(a.startMinutes)} <em>${a.durationMinutes}′</em>${sentAll[0] ? '<i class="ec-sent" title="Confirmation envoyée">✓</i>' : ''}${sentAll[1] ? '<i class="ec-sent" title="Rappel envoyé">✓</i>' : ''}</span><strong>${esc(st?.name || 'Élève supprimé')}</strong><span class="ec-resize" data-resize="${esc(a.id)}" title="Tirer pour changer la durée" aria-hidden="true"></span></div>`;
+  return `<div class="ec-appt${h < 38 ? ' ec-short' : ''}" data-appt="${esc(a.id)}" style="top:${top}px;height:${h}px" tabindex="0" role="button" aria-label="${esc(st?.name || '?')}, ${M.formatTime(a.startMinutes)}, ${a.durationMinutes} minutes"><span class="ec-appt-time">${M.formatTime(a.startMinutes)}–${M.formatTime(a.startMinutes + a.durationMinutes)} <em${a.durationMinutes === S.settings.defaultDuration ? ' class="ec-default"' : ''}>${a.durationMinutes}′</em>${sentAll[0] ? '<i class="ec-sent" title="Confirmation envoyée">✓</i>' : ''}${sentAll[1] ? '<i class="ec-sent" title="Rappel envoyé">✓</i>' : ''}</span><strong>${esc(st?.name || 'Élève supprimé')}</strong><span class="ec-resize" data-resize="${esc(a.id)}" title="Tirer pour changer la durée" aria-hidden="true"></span></div>`;
 }
 function renderCalendar() {
   const s = S.settings, dates = [...S.selectedDates].sort();
@@ -263,7 +264,7 @@ function renderCalendar() {
   const actions = '';
   panes.calendar.innerHTML = paneHead('calendar', 'Calendrier', null, `${planned} rendez-vous${S.students.length ? ` · ${waiting.length} élève${waiting.length === 1 ? '' : 's'} à placer` : ''}`, actions)
     + `<div class="ec-cal-settings"><label>Début <select data-setting="startMinutes">${timeOptions(7 * 60, 20 * 60, 15, s.startMinutes)}</select></label><label>Fin <select data-setting="endMinutes">${timeOptions(8 * 60, 22 * 60, 15, s.endMinutes)}</select></label><label>Durée <select data-setting="defaultDuration">${numOptions([10, 15, 20, 25, 30, 40, 45, 60], s.defaultDuration, 'min')}</select></label><label>Pause <select data-setting="gapMinutes">${numOptions([0, 5, 10, 15], s.gapMinutes, 'min')}</select></label><label class="ec-check-label"><input type="checkbox" data-setting="allowWeekends"${s.allowWeekends ? ' checked' : ''}> Samedi et dimanche</label></div>`
-    + `<div class="ec-cal-body"><aside class="ec-cal-side">${monthGrid()}<div class="ec-tray" data-tray><h3>À placer ${waiting.length ? `<small>${waiting.length}</small>` : ''}</h3>${tray}</div></aside>${dates.length ? `<div class="ec-days"><div class="ec-axis" style="height:${hours}px">${axis.join('')}</div>${days}</div>` : '<div class="ec-days-empty"><p>Choisissez les jours d’entretien dans le petit calendrier.</p></div>'}</div>`;
+    + `<div class="ec-cal-body"><aside class="ec-cal-side">${monthGrid()}<div class="ec-tray${waiting.length ? '' : ' ec-tray-done'}" data-tray>${waiting.length || !S.students.length ? `<h3>À placer ${waiting.length ? `<small>${waiting.length}</small>` : ''}</h3>` : ''}${tray}</div></aside>${dates.length ? `<div class="ec-days"><div class="ec-axis" style="height:${hours}px">${axis.join('')}</div>${days}</div>` : '<div class="ec-days-empty"><p>Choisissez les jours d’entretien dans le petit calendrier.</p></div>'}</div>`;
 }
 panes.calendar.addEventListener('change', e => {
   const k = e.target.dataset.setting; if (!k) return;
@@ -491,7 +492,7 @@ function opsFromEditor(el) {
   };
   const walk = (node, inl, blk) => {
     for (const child of node.childNodes) {
-      if (child.nodeType === 3) { const t = child.nodeValue.replace(/ /g, ' ').replace(/[\r\n]+/g, ' '); if (t) { push(t, inl); open = true; } continue; }
+      if (child.nodeType === 3) { const t = child.nodeValue.replace(/\u00a0/g, ' ').replace(/\u200b/g, '').replace(/[\r\n]+/g, ' '); if (t) { push(t, inl); open = true; } continue; }
       if (child.nodeType !== 1) continue;
       const tag = child.tagName;
       if (tag === 'BR') { endLine(blk); continue; }
@@ -533,6 +534,10 @@ const TB = {
   mark: '<path d="M5 13l6-9 4 3-6 9H5z"/><path d="M4 17h12"/>',
 };
 const tbIcon = k => `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${TB[k]}</svg>`;
+// Variables comme [ENFANT] : affichées en jetons, relues comme du texte ordinaire.
+const TOKEN_LABELS = {ENFANT: 'Prénom', ENFANT_COMPLET: 'Nom complet', DE_ENFANT: 'de l’enfant', DE_ENFANT_COMPLET: 'du nom complet', de_enfant: 'de l’enfant', DATE: 'Date', TIME: 'Heure', DUREE: 'Durée', TRIMESTRE: 'Trimestre', RAPPEL_DELAI: 'Délai du rappel', FORMULE: 'Formule de politesse'};
+const tokenHtml = name => `<span class="ec-token" contenteditable="false" data-label="${esc(TOKEN_LABELS[name] || name)}">[${name}]</span>`;
+const tokens = html => html.replace(/(^|>)([^<]*)/g, (m, a, text) => a + text.replace(/(?:([^\s\[\]]+) )?\[([A-Z_a-z]+)\]([.,;:!?)…]*)/g, (t, w, n, punct) => w || punct ? `<span class="ec-nowrap">${w ? w + ' ' : ''}${tokenHtml(n)}${punct}</span>` : tokenHtml(n)));
 const toolbar = target => {
   const btn = (cmd, title, inner, extra = '') => `<button type="button" data-cmd="${cmd}" title="${title}" aria-label="${title}"${extra}>${inner}</button>`;
   const palette = (kind, list, none) => `<div class="ec-palette" data-palette="${kind}" hidden>${none ? `<button type="button" class="ec-palette-none" data-${kind}="">${none}</button>` : ''}${list.map(([n, c]) => `<button type="button" class="ec-swatch" data-${kind}="${c}" style="--c:${c}" title="${n}" aria-label="${n}"></button>`).join('')}</div>`;
@@ -603,11 +608,11 @@ function renderMessages() {
     + `<div class="ec-msg-settings"><label>Trimestre <select data-msg-setting="trimester"><option value="1"${s.trimester === '1' ? ' selected' : ''}>1er trimestre</option><option value="2"${s.trimester === '2' ? ' selected' : ''}>2e trimestre</option><option value="3"${s.trimester === '3' ? ' selected' : ''}>3e trimestre</option></select></label><label>Rappel <select data-msg-setting="reminderDays">${[0, 1, 2, 3, 4, 5, 7].map(v => `<option value="${v}"${v === s.reminderDays ? ' selected' : ''}>${v === 0 ? 'le jour même' : v === 1 ? '1 jour avant' : v + ' jours avant'}</option>`).join('')}</select></label><label>à <select data-msg-setting="reminderTime">${timeOptions(6 * 60, 21 * 60, 15, M.parseTime(s.reminderTime, 15 * 60))}</select></label></div>`
     + `<div class="ec-msg-tabs">${seg('kind', M.KINDS.filter(x => !DEMO || x !== 'eb').map(x => [x, M.KIND_LABELS[x]]), k)}${seg('lang', M.LANGUAGES.map(x => [x, M.LANGUAGE_SHORT[x]]), l)}</div>`
     + (k === 'eb' ? '<p class="ec-note">Ce texte est à copier dans e-Bichelchen : la version web ne peut pas s’y connecter elle-même.</p>' : '')
-    + `<label class="ec-field">Objet<input data-template-subject data-focus="subject:${k}:${l}" value="${esc(t.subject)}" spellcheck="true"></label>`
-    + `<div class="ec-editor">${toolbar('template')}<div class="ec-rich" contenteditable="true" data-rich="template" role="textbox" aria-multiline="true" aria-label="Texte du message" spellcheck="true">${M.htmlFromDelta(t.deltaJson, {wrap: false})}</div></div>`
-    + `<div class="ec-placeholders"><span>Insérer :</span>${M.PLACEHOLDERS.map(([p, label]) => `<button type="button" data-insert="${p}" title="${esc(label)}">${p.slice(1, -1)}</button>`).join('')}</div>`
+    + `<div class="ec-field"><span>Objet</span><div class="ec-subject-input" contenteditable="true" data-template-subject data-focus="subject:${k}:${l}" role="textbox" aria-label="Objet" spellcheck="true">${tokens(esc(t.subject))}</div></div>`
+    + `<div class="ec-editor">${toolbar('template')}<div class="ec-rich" contenteditable="true" data-rich="template" role="textbox" aria-multiline="true" aria-label="Texte du message" spellcheck="true">${tokens(M.htmlFromDelta(t.deltaJson, {wrap: false, blocks: true}))}</div></div>`
+    + `<div class="ec-placeholders"><span>Insérer :</span>${M.PLACEHOLDERS.map(([p, label]) => `<button type="button" data-insert="${p}" title="${esc(label)}">${esc(TOKEN_LABELS[p.slice(1, -1)] || p.slice(1, -1))}</button>`).join('')}</div>`
     + `<div class="ec-msg-foot"><button type="button" class="ec-button ec-quiet" data-action="reset-template"${isDefault ? ' disabled' : ''}>Rétablir le texte d’origine</button><span class="ec-muted">${M.KIND_LABELS[k]} · ${M.LANGUAGE_LABELS[l]}</span></div>`
-    + `<div class="ec-signature"><h3>Signature <small>ajoutée sous chaque e-mail</small></h3><p class="ec-muted">« [FORMULE] » devient « Bien cordialement, », « Mit freundlichen Grüßen, »… selon la langue du contact.</p><div class="ec-editor">${toolbar('signature')}<div class="ec-rich ec-rich-small" contenteditable="true" data-rich="signature" role="textbox" aria-multiline="true" aria-label="Signature" spellcheck="false">${M.htmlFromDelta(s.signatureDeltaJson, {wrap: false})}</div></div><div class="ec-logo-row">${s.logoDataUrl ? `<img src="${esc(s.logoDataUrl)}" alt="Logo" class="ec-logo-preview"><label class="ec-check-label"><input type="checkbox" data-msg-setting="useLogo"${s.useLogo ? ' checked' : ''}> Logo sous la signature</label><button type="button" class="ec-button ec-quiet" data-action="remove-logo">Retirer</button>` : '<button type="button" class="ec-button" data-action="logo">Ajouter un logo…</button>'}<span class="ec-muted">${DIRECT ? 'Le logo apparaît sous la signature de chaque e-mail.' : 'Le logo n’apparaît qu’avec « Copier » (Outlook n’accepte pas d’image dans un lien).'}</span></div></div>`;
+    + `<details class="ec-signature"${ui.sigOpen ? ' open' : ''}><summary><h3>Signature <small>ajoutée sous chaque e-mail</small></h3></summary><p class="ec-muted">« [FORMULE] » devient « Bien cordialement, », « Mit freundlichen Grüßen, »… selon la langue du contact.</p><div class="ec-editor">${toolbar('signature')}<div class="ec-rich ec-rich-small" contenteditable="true" data-rich="signature" role="textbox" aria-multiline="true" aria-label="Signature" spellcheck="false">${M.htmlFromDelta(s.signatureDeltaJson, {wrap: false, blocks: true})}</div></div><div class="ec-logo-row">${s.logoDataUrl ? `<img src="${esc(s.logoDataUrl)}" alt="Logo" class="ec-logo-preview"><label class="ec-check-label"><input type="checkbox" data-msg-setting="useLogo"${s.useLogo ? ' checked' : ''}> Logo sous la signature</label><button type="button" class="ec-button ec-quiet" data-action="remove-logo">Retirer</button>` : '<button type="button" class="ec-button" data-action="logo">Ajouter un logo…</button>'}<span class="ec-muted">${DIRECT ? 'Le logo apparaît sous la signature de chaque e-mail.' : 'Le logo n’apparaît qu’avec « Copier » (Outlook n’accepte pas d’image dans un lien).'}</span></div></details>`;
 }
 let richTimer = 0, subjectTimer = 0;
 function commitRich(el) {
@@ -619,12 +624,13 @@ function commitRich(el) {
 function syncResetButton() { const b = $('[data-action="reset-template"]', panes.messages); if (b) b.disabled = JSON.stringify(S.templates[ui.kind + ':' + ui.lang]) === JSON.stringify(M.defaultTemplate(ui.kind, ui.lang)); }
 panes.messages.addEventListener('input', e => {
   if (e.target.matches('[data-rich]')) { clearTimeout(richTimer); const el = e.target; richTimer = setTimeout(() => commitRich(el), 500); }
-  if (e.target.matches('[data-template-subject]')) { const key = ui.kind + ':' + ui.lang, v = e.target.value; clearTimeout(subjectTimer); subjectTimer = setTimeout(() => { mutation(s => { const t = s.templates[key] || M.defaultTemplate(ui.kind, ui.lang); s.templates[key] = {...t, subject: v}; }, null, {skip: ['messages']}); syncResetButton(); }, 400); }
+  if (e.target.matches('[data-template-subject]')) { const key = ui.kind + ':' + ui.lang, v = e.target.textContent.replace(/\u00a0/g, ' ').replace(/\u200b/g, '').replace(/\s*\n\s*/g, ' '); clearTimeout(subjectTimer); subjectTimer = setTimeout(() => { mutation(s => { const t = s.templates[key] || M.defaultTemplate(ui.kind, ui.lang); s.templates[key] = {...t, subject: v}; }, null, {skip: ['messages']}); syncResetButton(); }, 400); }
 });
 panes.messages.addEventListener('focusout', e => { if (e.target.matches('[data-rich]')) commitRich(e.target); });
 panes.messages.addEventListener('change', async e => { const c = e.target.closest('.ec-toolbar [data-font], .ec-toolbar [data-size]'); if (!c) return; const target = $(`[data-rich="${c.closest('[data-toolbar]').dataset.toolbar}"]`, panes.messages); if (await runToolbar(c, target)) commitRich(target); });
+panes.messages.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('[data-template-subject]')) e.preventDefault(); });
 panes.messages.addEventListener('paste', e => {
-  if (!e.target.closest('[data-rich]')) return;
+  if (!e.target.closest('[data-rich],[data-template-subject]')) return;
   e.preventDefault();
   const text = e.clipboardData?.getData('text/plain') || '';
   document.execCommand('insertText', false, text);
@@ -650,9 +656,10 @@ panes.messages.addEventListener('click', async e => {
   if (b.dataset.insert) {
     const target = lastRich && lastRich.isConnected && lastRich.dataset.rich === 'template' ? lastRich : $('[data-rich="template"]', panes.messages);
     const subject = document.activeElement?.matches?.('[data-template-subject]') ? document.activeElement : null;
-    if (subject) { const i = subject.selectionStart ?? subject.value.length; subject.setRangeText(b.dataset.insert, i, subject.selectionEnd ?? i, 'end'); subject.dispatchEvent(new Event('input', {bubbles: true})); return; }
+    const html = tokenHtml(b.dataset.insert.slice(1, -1)) + '\u200b';
+    if (subject) { document.execCommand('insertHTML', false, html); subject.dispatchEvent(new Event('input', {bubbles: true})); return; }
     if (document.activeElement !== target) { target.focus(); const r = document.createRange(); r.selectNodeContents(target); r.collapse(false); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
-    document.execCommand('insertText', false, b.dataset.insert); commitRich(target); return;
+    document.execCommand('insertHTML', false, html); commitRich(target); return;
   }
 });
 panes.messages.addEventListener('focusin', e => { if (e.target.matches('[data-template-subject]')) lastRich = null; });
@@ -669,9 +676,9 @@ function renderSend() {
   const notes = [];
   const unplaced = S.students.filter(s => s.name.trim() && !M.appointmentFor(S, s.id));
   if (unplaced.length) notes.push(`<p class="ec-note ec-warn">${unplaced.length} élève${unplaced.length > 1 ? 's n’ont' : ' n’a'} pas encore de rendez-vous : ${unplaced.slice(0, 4).map(s => esc(s.name)).join(', ')}${unplaced.length > 4 ? '…' : ''}.</p>`);
-  if (DEMO) notes.push('<p class="ec-note"><strong>Démonstration</strong> · La connexion et l’envoi sont simulés : aucun e-mail ne part, la classe est fictive. Touchez une case pour voir le message et le modifier pour cet élève.</p>');
-  else if (DIRECT) notes.push('<p class="ec-note">Touchez une case pour voir le message et le modifier pour cet élève. Les e-mails partent de votre boîte education.lu, avec la mise en forme et le logo. Un rappel attend dans votre « Boîte d’envoi » jusqu’au moment affiché ; pour l’annuler, supprimez-le là.</p>');
-  else notes.push(`<p class="ec-note">Touchez une case pour voir le message, le modifier pour cet élève ou l’ouvrir dans ${S.settings.mailClient === 'outlook' ? 'Outlook' : 'votre messagerie'}.</p>`);
+  if (DEMO) notes.push('<p class="ec-note"><strong>Démonstration</strong> · La connexion et l’envoi sont simulés : aucun e-mail ne part, la classe est fictive.</p>');
+  else if (DIRECT && !ui.seenPreview) notes.push('<p class="ec-hint-line">Touchez une case pour l’aperçu. Les e-mails partent de votre boîte education.lu, avec la mise en forme et le logo. Un rappel attend dans votre « Boîte d’envoi » jusqu’au moment affiché ; pour l’annuler, supprimez-le là.</p>');
+  else if (!ui.seenPreview) notes.push(`<p class="ec-hint-line">Touchez une case pour l’aperçu : vous pouvez modifier le message pour cet élève ou l’ouvrir dans ${S.settings.mailClient === 'outlook' ? 'Outlook' : 'votre messagerie'}.</p>`);
   if (DEMO && lists.email.length && !demoPreviewed.has('all')) { demoPreviewed.add('all'); expanded.clear(); expanded.add(lists.email[0].id); }
   const byStudent = new Map();
   for (const [c] of CHANNELS) for (const e of lists[c]) { if (!byStudent.has(e.student.id)) byStudent.set(e.student.id, {student: e.student, appointment: e.appointment, contacts: new Map(), eb: null}); const g = byStudent.get(e.student.id); if (c === 'eb') g.eb = e; else { const key = e.id.split(':')[3]; if (!g.contacts.has(key)) g.contacts.set(key, {}); g.contacts.get(key)[c] = e; } }
@@ -685,19 +692,20 @@ function renderSend() {
     const bad = c !== 'eb' && !e.recipients.every(M.validEmail);
     const label = sent ? `${icon('check')}${c === 'reminder' && DIRECT ? 'programmé' : c === 'eb' ? 'copié' : 'envoyé'}` : failed ? `${icon('close')}échec` : bad ? 'adresse ?' : due ? `${icon('clock')}${late ? 'dépassé' : esc(M.formatDateShort(M.isoDate(due)).replace(/^\S+ /, '') + ' · ' + M.formatTime(due.getHours() * 60 + due.getMinutes()))}` : c === 'eb' ? 'à copier' : 'à envoyer';
     const pick = DIRECT && c !== 'eb' && !bad && !sent ? `<label class="ec-pick" title="Inclure dans l’envoi"><input type="checkbox" data-demo-pick${demoPicked(e, sent) ? ' checked' : ''}${demoBusy ? ' disabled' : ''}></label>` : '';
-    return `<td class="ec-cell${sent ? ' ec-is-sent' : ''}${failed || bad ? ' ec-send-failed' : ''}${late ? ' ec-cell-late' : ''}" data-entry="${esc(e.id)}"${c === 'eb' ? ` rowspan="ROWS"` : ''}><div class="ec-cell-in">${pick}<button type="button" class="ec-status" data-preview aria-expanded="${open}" title="Aperçu et modification de ce message">${label}<span class="ec-status-eye">${icon('eye')}</span></button></div></td>`;
+    return `<td class="ec-cell${sent ? ' ec-is-sent' : ''}${failed || bad ? ' ec-send-failed' : ''}${late ? ' ec-cell-late' : ''}" data-entry="${esc(e.id)}"${c === 'eb' ? ` rowspan="ROWS"` : ''}><div class="ec-cell-in">${pick}<button type="button" class="ec-status" data-preview aria-expanded="${open}" title="Aperçu et modification de ce message">${label}</button></div></td>`;
   };
   const preview = e => {
-    if (editing === e.id) return editorRow(e, cols);
+    if (editing === e.id) return editorRow(e);
     const msg = M.renderMessage(S, {kind: e.kind, student: e.student, appointment: e.appointment, language: e.language});
     const sent = M.isSent(S, e), c = e.channel, kindLabel = c === 'email' ? 'Confirmation' : c === 'reminder' ? 'Rappel' : 'e-Bichelchen';
-    const acts = [];
-    if (!DIRECT && c !== 'eb') acts.push(`<button type="button" class="ec-button ${sent ? '' : 'ec-primary'}" data-open-mail${e.recipients.every(M.validEmail) ? '' : ' disabled title="Adresse e-mail invalide"'}>${icon('send')}Ouvrir</button>`);
-    if (!DIRECT || c === 'eb') acts.push(`<button type="button" class="ec-button${c === 'eb' ? ' ec-primary' : ''}" data-copy>${icon('copy')}Copier${c === 'eb' ? '' : ' avec mise en forme'}</button>`);
-    if (!DIRECT || c === 'eb' || sent) acts.push(`<button type="button" class="ec-button ec-quiet" data-toggle-sent>${icon('check')}${sent ? 'Marquer comme non envoyé' : c === 'eb' ? 'Marquer comme copié' : 'Marquer comme envoyé'}</button>`);
-    if (sendErrors.has(e.id) && !sent) acts.push(`<span class="ec-fail-reason">${icon('close')}${esc(sendErrors.get(e.id))}</span>`);
-    return `<tr class="ec-preview-row"><td colspan="${cols}"><div class="ec-preview" data-preview-of="${esc(e.id)}"><div class="ec-preview-meta"><strong>${kindLabel}</strong> · ${esc(e.student.name)} · ${esc(e.contactLabel)}${e.recipients[0] ? ' · ' + esc(e.recipients[0]) : ''} · ${M.LANGUAGE_SHORT[e.language]}<button type="button" class="ec-icon-button" data-preview title="Fermer">${icon('close')}</button></div><div class="ec-preview-subject"><span>Objet</span><strong>${esc(msg.subject)}</strong></div><div class="ec-preview-body">${msg.html}</div><div class="ec-preview-actions">${acts.join('')}<span class="ec-grow"></span>${msg.overridden ? '<span class="ec-tag">texte modifié pour cet élève</span><button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : ''}<button type="button" class="ec-button" data-edit-override>${icon('pencil')}Modifier pour cet élève</button></div></div></td></tr>`;
+    const out = !DIRECT && c !== 'eb' ? `<button type="button" class="ec-button ec-primary ec-wide" data-open-mail${e.recipients.every(M.validEmail) ? '' : ' disabled title="Adresse e-mail invalide"'}>${icon('send')}${S.settings.mailClient === 'outlook' ? 'Ouvrir dans Outlook' : 'Ouvrir dans la messagerie'}</button>`
+      : c === 'eb' ? `<button type="button" class="ec-button ec-primary ec-wide" data-copy>${icon('copy')}Copier le texte</button>` : '';
+    const second = [!DIRECT && c !== 'eb' ? `<button type="button" class="ec-button" data-copy>${icon('copy')}Copier</button>` : '', `<button type="button" class="ec-button" data-edit-override>${icon('pencil')}Modifier</button>`, msg.overridden ? '<button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : ''].join('');
+    const mark = !DIRECT || c === 'eb' || sent ? `<button type="button" class="ec-link ec-mark" data-toggle-sent>${icon('check')}${sent ? 'Marquer comme non envoyé' : c === 'eb' ? 'Marquer comme copié' : 'Marquer comme envoyé'}</button>` : '';
+    const fail = sendErrors.has(e.id) && !sent ? `<p class="ec-fail-reason">${icon('close')}${esc(sendErrors.get(e.id))}</p>` : '';
+    return `<div class="ec-preview" data-preview-of="${esc(e.id)}"><div class="ec-preview-meta"><strong class="ec-preview-who">${esc(e.student.name)}</strong><span class="ec-preview-to">${esc(e.recipients.join(', ') || 'sans adresse')}</span><span class="ec-preview-kind">${kindLabel} · ${esc(M.LANGUAGE_LABELS[e.language] || M.LANGUAGE_SHORT[e.language])} · ${esc(e.contactLabel)}${msg.overridden ? ' · <em>modifié pour cet élève</em>' : ''}</span><button type="button" class="ec-icon-button" data-inspector-close title="Fermer (Échap)">${icon('close')}</button></div><h3 class="ec-preview-title">${esc(msg.subject)}</h3><div class="ec-preview-body">${msg.html}</div>${fail}<div class="ec-preview-actions">${out}<div class="ec-preview-second">${second}</div>${mark ? `<div class="ec-preview-mark">${mark}</div>` : ''}</div></div>`;
   };
+  inspectorBuild = preview;
   const body = groups.map(g => {
     const contacts = [...g.contacts.values()];
     const n = Math.max(1, contacts.length);
@@ -712,24 +720,82 @@ function renderSend() {
       rows.push(`<tr class="${i === n - 1 ? 'ec-group-end' : ''}">${head}${who}${when}${cell(ct?.email, 'email')}${cell(ct?.reminder, 'reminder')}${eb}</tr>`);
     }
     const open = [...contacts.flatMap(ct => [ct.email, ct.reminder]), g.eb].find(e => e && expanded.has(e.id));
-    return rows.join('') + (open ? preview(open) : '');
+    return rows.join('');
   }).join('');
-  const colHead = (c, title) => {
-    const [done, total] = count(c);
-    const bar = `<div class="ec-progress" title="${done} sur ${total}"><i style="width:${total ? Math.round(done / total * 100) : 0}%"></i></div>`;
-    if (c === 'eb') return `<th class="ec-col"><span>${title}</span><small>${done}/${total} copiés</small>${bar}</th>`;
-    const pending = lists[c].filter(e => !M.isSent(S, e) && e.recipients.every(M.validEmail)).length;
-    if (!DIRECT) return `<th class="ec-col"><span>${title}</span><small>${done}/${total}${c === 'reminder' ? ` · ${esc(reminderRule())}` : ''}</small>${bar}${pending ? `<button type="button" class="ec-link" data-batch="${c}" title="Envoyer tout avec Power Automate">Tout envoyer…</button>` : ''}</th>`;
+  const stat = (c, title, verb) => {
+    const [done, total] = count(c), left = lists[c].filter(e => !M.isSent(S, e) && (c === 'eb' || e.recipients.every(M.validEmail))).length;
     const picked = lists[c].filter(e => e.recipients.every(M.validEmail) && demoPicked(e, M.isSent(S, e))).length;
-    const all = lists[c].length && lists[c].every(e => !e.recipients.every(M.validEmail) || demoPicked(e, M.isSent(S, e)));
-    return `<th class="ec-col"><span>${title}</span><small>${done}/${total}${c === 'reminder' ? ` · ${esc(reminderRule())}` : ''}</small>${bar}<div class="ec-col-act"><label class="ec-pick" title="Tout sélectionner"><input type="checkbox" data-demo-all="${c}"${all ? ' checked' : ''}${demoBusy ? ' disabled' : ''}></label><button type="button" class="ec-button ec-primary ec-small" data-batch="${c}"${picked && msName() && !demoBusy ? '' : ' disabled'}${msName() ? '' : ' title="Connectez-vous d’abord"'}>${icon('send')}${c === 'reminder' ? 'Programmer' : 'Envoyer'} ${picked || ''}</button></div></th>`;
+    let act = '';
+    if (c !== 'eb' && !DIRECT && left) act = `<button type="button" class="ec-button ec-small${c === 'email' ? ' ec-primary' : ''}" data-batch="${c}" title="Avec Power Automate">${icon('send')}${c === 'reminder' ? 'Tout programmer…' : 'Tout envoyer…'}</button>`;
+    if (c !== 'eb' && DIRECT) act = `<button type="button" class="ec-button ec-primary ec-small" data-batch="${c}"${picked && msName() && !demoBusy ? '' : ' disabled'}${msName() ? '' : ' title="Connectez-vous d’abord"'}>${icon('send')}${c === 'reminder' ? 'Programmer' : 'Envoyer'} ${picked || ''}</button>`;
+    return `<div class="ec-stat${done === total && total ? ' ec-stat-done' : ''}"><div class="ec-stat-num">${done}<span> / ${total}</span></div><div class="ec-stat-label">${title} ${verb}${c === 'reminder' ? ` · ${esc(reminderRule())}` : ''}</div><div class="ec-progress"><i style="width:${total ? Math.round(done / total * 100) : 0}%"></i></div>${act}</div>`;
   };
+  const colHead = (c, title) => {
+    if (!DIRECT || c === 'eb') return `<th class="ec-col"><span>${title}</span></th>`;
+    const all = lists[c].length && lists[c].every(e => !e.recipients.every(M.validEmail) || demoPicked(e, M.isSent(S, e)));
+    return `<th class="ec-col"><label class="ec-col-pick"><input type="checkbox" data-demo-all="${c}"${all ? ' checked' : ''}${demoBusy ? ' disabled' : ''}><span>${title}</span></label></th>`;
+  };
+  const stats = groups.length ? `<div class="ec-stats">${stat('email', 'Confirmations', 'envoyées')}${stat('reminder', 'Rappels', DIRECT ? 'programmés' : 'envoyés')}${hasEb ? stat('eb', 'e-Bichelchen', 'copiés') : ''}</div>` : '';
   const table = groups.length ? `<div class="ec-matrix-wrap"><table class="ec-matrix"><thead><tr><th>Élève</th><th>Contact</th><th>Rendez-vous</th>${colHead('email', 'Confirmation')}${colHead('reminder', 'Rappel')}${hasEb ? colHead('eb', 'e-Bichelchen') : ''}</tr></thead><tbody>${body}</tbody></table></div>`
     : `<div class="ec-empty ec-empty-small"><p>${S.appointments.length ? 'Aucun rendez-vous à venir.' : 'Placez d’abord les rendez-vous dans le calendrier.'}</p></div>`;
   const actions = DIRECT ? '' : `<label class="ec-inline">Messagerie <select data-mail-client><option value="outlook"${S.settings.mailClient !== 'mailto' ? ' selected' : ''}>Outlook sur le web</option><option value="mailto"${S.settings.mailClient === 'mailto' ? ' selected' : ''}>Application de messagerie</option></select></label>`;
   const sub = CHANNELS.map(([c, label]) => { const [d, t] = count(c); return `${label} ${d}/${t}`; }).join(' · ');
-  panes.send.innerHTML = paneHead('send', 'Envoi', null, groups.length ? sub : 'Les messages prêts à partir.', actions) + (DIRECT ? accountCard() : '') + notes.join('') + table;
+  panes.send.innerHTML = paneHead('send', 'Envoi', null, 'Chaque message, contact par contact.', actions) + (DIRECT ? accountCard() : '') + stats + notes.join('') + table;
+  panes.send.classList.toggle('ec-send-compact', expanded.size > 0);
+  renderInspector();
 }
+panes.messages.addEventListener('toggle', e => { if (e.target.matches?.('.ec-signature')) { ui.sigOpen = e.target.open; saveUi(); } }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !insp.hidden && !document.querySelector('dialog[open]')) { closeInspector(); } });
+// Aperçu à droite, hors du zoom : la liste ne bouge pas quand on ouvre un message.
+const insp = $('[data-inspector]');
+let inspectorBuild = null;
+// Vue lointaine : un résumé lisible par carte, à la place des détails.
+function farSummary(name) {
+  const now = new Date();
+  if (name === 'students') {
+    const n = S.students.length, c = S.students.reduce((k, st) => k + (st.email1.trim() ? 1 : 0) + (st.email2.trim() ? 1 : 0), 0);
+    return `<div class="ec-far-line">${c} contact${c > 1 ? 's' : ''} · ${S.students.filter(st => M.appointmentFor(S, st.id)).length} avec rendez-vous</div><div class="ec-far-rows">${S.students.slice(0, 8).map(st => `<span>${esc(st.name || '—')}</span>`).join('')}${n > 8 ? `<span class="ec-far-more">+ ${n - 8} autres</span>` : ''}</div>`;
+  }
+  if (name === 'calendar') {
+    const dates = [...new Set(S.appointments.map(a => a.date))].sort(), waiting = S.students.filter(st => st.name.trim() && !M.appointmentFor(S, st.id)).length;
+    return `<div class="ec-far-big">${S.appointments.length} rendez-vous</div><div class="ec-far-line">${dates.length} jour${dates.length > 1 ? 's' : ''}${waiting ? ` · ${waiting} à placer` : ' · tout est placé'}</div><div class="ec-far-days">${dates.slice(0, 5).map(d => { const list = S.appointments.filter(a => a.date === d).sort((x, y) => x.startMinutes - y.startMinutes); return `<span><b>${esc(M.formatDateShort(d))}</b>${list.slice(0, 8).map(a => `<i title="${esc(S.students.find(st => st.id === a.studentId)?.name || '')}"></i>`).join('')}${list.length > 8 ? `<small>+ ${list.length - 8}</small>` : ''}</span>`; }).join('')}</div>`;
+  }
+  if (name === 'messages') {
+    const custom = Object.keys(S.templates).length;
+    const used = new Set(S.students.flatMap(st => [st.email1.trim() && st.lang1, st.email2.trim() && st.lang2]).filter(Boolean));
+    const row = (kind, label) => `<div class="ec-far-msg"><b>${label}</b>${M.LANGUAGES.map(l => `<span class="${S.templates[kind + ':' + l] ? 'ec-far-custom' : ''}${used.has(l) ? '' : ' ec-far-unused'}">${M.LANGUAGE_SHORT[l]}</span>`).join('')}</div>`;
+    return `<div class="ec-far-line">${custom ? `${custom} modèle${custom > 1 ? 's' : ''} personnalisé${custom > 1 ? 's' : ''}` : 'Modèles d’origine'} · ${used.size || 4} langue${(used.size || 4) > 1 ? 's' : ''} utilisée${(used.size || 4) > 1 ? 's' : ''}</div>${row('confirmation', 'Confirmation')}${row('reminder', 'Rappel')}${DEMO ? '' : row('eb', 'e-Bichelchen')}`;
+  }
+  const items = CHANNELS.map(([c, label]) => { const l = M.sendEntries(S, c, now), d = l.filter(e => M.isSent(S, e)).length; return `<div class="ec-far-stat"><b>${d} / ${l.length}</b><span>${label}</span><i><em style="width:${l.length ? Math.round(d / l.length * 100) : 0}%"></em></i></div>`; }).join('');
+  return `<div class="ec-far-stats">${items}</div>`;
+}
+const farAfter = fn => function (...args) { const r = fn.apply(this, args); if (view.zoom < .55) renderFar(); return r; };
+function renderFar() {
+  for (const [name, el] of Object.entries(panes)) {
+    let box = el.querySelector(':scope > .ec-far-summary');
+    if (!box) { box = document.createElement('div'); box.className = 'ec-far-summary'; box.setAttribute('aria-hidden', 'true'); }
+    el.appendChild(box);
+    box.innerHTML = farSummary(name);
+  }
+}
+renderStudents = farAfter(renderStudents); renderCalendar = farAfter(renderCalendar); renderMessages = farAfter(renderMessages); renderSend = farAfter(renderSend);
+function renderInspector() {
+  const id = [...expanded][0], e = id && entryById(id);
+  if (!e || !inspectorBuild) { insp.hidden = true; insp.innerHTML = ''; return; }
+  const scroll = insp.querySelector('.ec-preview-body')?.scrollTop || 0;
+  insp.innerHTML = inspectorBuild(e); insp.hidden = false; insp.style.width = inspectorWidth() + 'px';
+  const body = insp.querySelector('.ec-preview-body'); if (body && editing !== e.id) body.scrollTop = scroll;
+}
+// Le tableau se range à gauche de l’aperçu pour rester entièrement visible.
+function besideInspector() {
+  const v = vp.getBoundingClientRect(), r = paneRect('send'), free = v.width - inspectorWidth() - 48;
+  if (free < 360) return;
+  const z = Math.max(.5, Math.min(1, (free - 32) / r.w)), x = r.x - 24 / z;
+  const y0 = (vp.scrollTop - view.oy) / view.zoom;
+  camera(z, x, Math.max(r.y - 24 / z, y0));
+}
+function inspectorWidth() { const w = vp.getBoundingClientRect().width; return Math.max(360, Math.min(480, w * .36)); }
+function closeInspector() { if (!expanded.size && !editing) return; expanded.clear(); editing = null; renderSend(); }
 function entryById(id) { for (const [c] of CHANNELS) { const e = M.sendEntries(S, c, new Date()).find(x => x.id === id); if (e) return e; } return null; }
 async function copyMessage(e) {
   const m = M.renderMessage(S, {kind: e.kind, student: e.student, appointment: e.appointment, language: e.language});
@@ -885,34 +951,37 @@ function overrideHtml(e) {
   const values = M.placeholderValues(e.student, e.appointment, S.settings, e.language);
   return M.htmlFromOps(M.decodeOps(t.deltaJson).map(o => typeof o.insert === 'string' ? {...o, insert: M.fillPlaceholders(o.insert, values)} : o), {wrap: false});
 }
-function editorRow(e, cols) {
+function editorRow(e) {
   const msg = M.renderMessage(S, {kind: e.kind, student: e.student, appointment: e.appointment, language: e.language});
   const kindLabel = e.channel === 'email' ? 'Confirmation' : e.channel === 'reminder' ? 'Rappel' : 'e-Bichelchen';
   const sig = e.kind === 'eb' ? '' : M.htmlFromOps(M.signatureOps(S, e.language), {wrap: false}).replace(/(<br>)+$/, '');
   const logo = e.kind !== 'eb' && S.settings.useLogo && S.settings.logoDataUrl ? `<br><img src="${esc(S.settings.logoDataUrl)}" alt="" style="max-height:60px;max-width:220px">` : '';
-  return `<tr class="ec-preview-row"><td colspan="${cols}"><div class="ec-preview ec-preview-editing" data-preview-of="${esc(e.id)}"><div class="ec-preview-meta"><strong>Modifier · ${kindLabel}</strong> · ${esc(e.student.name)} · ${esc(e.contactLabel)} · ${M.LANGUAGE_SHORT[e.language]}<span class="ec-grow"></span><span class="ec-muted">seulement pour ce message</span></div>
+  return `<div class="ec-preview ec-preview-editing" data-preview-of="${esc(e.id)}"><div class="ec-preview-meta"><strong>Modifier · ${kindLabel}</strong><span>${esc(e.student.name)} · ${esc(e.contactLabel)} · ${M.LANGUAGE_SHORT[e.language]} · seulement pour ce message</span><button type="button" class="ec-icon-button" data-inspector-close title="Fermer (Échap)">${icon('close')}</button></div>
 <label class="ec-preview-subject ec-subject-edit"><span>Objet</span><input data-ov-subject value="${esc(msg.subject)}"></label>
 <div class="ec-editor">${toolbar('override')}<div class="ec-rich ec-preview-body" contenteditable="true" data-rich-ov>${overrideHtml(e)}</div></div>
 ${sig ? `<div class="ec-sig-preview"><span>Signature, ajoutée automatiquement</span><div>${sig}${logo}</div></div>` : ''}
-<div class="ec-preview-actions">${msg.overridden ? '<button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : ''}<span class="ec-grow"></span><button type="button" class="ec-button" data-edit-cancel>Annuler</button><button type="button" class="ec-button ec-primary" data-edit-save>${icon('check')}Enregistrer</button></div></div></td></tr>`;
+<div class="ec-preview-actions">${msg.overridden ? '<button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : ''}<span class="ec-grow"></span><button type="button" class="ec-button" data-edit-cancel>Annuler</button><button type="button" class="ec-button ec-primary" data-edit-save>${icon('check')}Enregistrer</button></div></div>`;
 }
 function startEdit(e) {
   editing = e.id; expanded.clear(); expanded.add(e.id); renderSend();
-  const el = $('[data-rich-ov]', panes.send); if (!el) return;
+  const el = $('[data-rich-ov]', insp); if (!el) return;
   el.focus(); const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
 }
 function saveEdit(e) {
-  const el = $('[data-rich-ov]', panes.send), subject = $('[data-ov-subject]', panes.send)?.value ?? '';
+  const el = $('[data-rich-ov]', insp), subject = $('[data-ov-subject]', insp)?.value ?? '';
   if (!el) return;
   const key = M.overrideKey(e.channel, e.student.id, e.appointment.id, e.language);
   const delta = JSON.stringify(opsFromEditor(el));
   editing = null;
   mutation(s => { s.messageOverrides[key] = {subject, deltaJson: delta}; }, `Message modifié pour ${e.student.name}.`) || renderSend();
 }
-panes.send.addEventListener('mousedown', e => { if (e.target.closest('.ec-toolbar') && !e.target.closest('select')) e.preventDefault(); });
-async function sendToolbar(b) { const target = $('[data-rich-ov]', panes.send); if (target) await runToolbar(b, target); }
-panes.send.addEventListener('change', e => { const c = e.target.closest('.ec-toolbar [data-font], .ec-toolbar [data-size]'); if (c) sendToolbar(c); });
-panes.send.addEventListener('click', e => {
+const sendMouseDown = e => { if (e.target.closest('.ec-toolbar') && !e.target.closest('select')) e.preventDefault(); };
+panes.send.addEventListener('mousedown', sendMouseDown); insp.addEventListener('mousedown', sendMouseDown);
+async function sendToolbar(b) { const target = $('[data-rich-ov]', insp); if (target) await runToolbar(b, target); }
+insp.addEventListener('change', e => { const c = e.target.closest('.ec-toolbar [data-font], .ec-toolbar [data-size]'); if (c) sendToolbar(c); });
+insp.addEventListener('click', e => { if (e.target.closest('[data-inspector-close]')) { closeInspector(); return; } sendClick(e); });
+panes.send.addEventListener('click', e => sendClick(e));
+function sendClick(e) {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.channel) { ui.channel = b.dataset.channel; saveUi(); renderSend(); return; }
   if (b.hasAttribute('data-demo-login')) { if (DEMO) demoLogin(); else { demoBusy = true; renderSend(); Auth.login('send').catch(err => { demoBusy = false; renderSend(); notice('Connexion impossible : ' + err.message); }); } return; }
@@ -922,7 +991,7 @@ panes.send.addEventListener('click', e => {
   const id = row?.dataset.entry || row?.dataset.previewOf; if (!id) return;
   const entry = entryById(id); if (!entry) return;
   if (b.hasAttribute('data-toggle-sent')) { const v = !M.isSent(S, entry); mutation(s => { const fresh = entryById(id); if (fresh) M.setSent(s, fresh, v); }); return; }
-  if (b.hasAttribute('data-preview')) { const was = expanded.has(id); editing = null; expanded.clear(); if (!was) expanded.add(id); renderSend(); return; }
+  if (b.hasAttribute('data-preview')) { const was = expanded.has(id); editing = null; expanded.clear(); if (!was) { expanded.add(id); if (!ui.seenPreview) { ui.seenPreview = true; saveUi(); } } renderSend(); if (!was) besideInspector(); return; }
   if (b.hasAttribute('data-copy')) { copyMessage(entry); return; }
   if (b.hasAttribute('data-fail-reason')) { notice(`${entry.recipients.join(', ')} : ${sendErrors.get(entry.id) || 'échec'}`); return; }
   if (b.hasAttribute('data-open-mail')) { openMail(entry); return; }
@@ -932,7 +1001,7 @@ panes.send.addEventListener('click', e => {
   const bar = b.closest('[data-toolbar]');
   if (bar) { sendToolbar(b); return; }
   if (b.hasAttribute('data-reset-override')) { editing = null; const key = M.overrideKey(entry.channel, entry.student.id, entry.appointment.id, entry.language); mutation(s => { delete s.messageOverrides[key]; }, 'Le modèle s’applique de nouveau.'); }
-});
+}
 panes.send.addEventListener('change', e => {
   if (e.target.matches('[data-demo-pick]')) { const entry = entryById(e.target.closest('[data-entry]').dataset.entry); if (!entry) return; const sent = M.isSent(S, entry); if (sent) { if (e.target.checked) demoOn.add(entry.id); else demoOn.delete(entry.id); } else if (e.target.checked) demoOff.delete(entry.id); else demoOff.add(entry.id); renderSend(); return; }
   if (e.target.matches('[data-demo-all]')) { for (const entry of M.sendEntries(S, e.target.dataset.demoAll, new Date())) { const sent = M.isSent(S, entry); if (e.target.checked) { demoOff.delete(entry.id); if (sent) demoOn.add(entry.id); } else { demoOn.delete(entry.id); if (!sent) demoOff.add(entry.id); } } renderSend(); return; }
@@ -1049,40 +1118,71 @@ function about() {
 
 // ---------- Caméra (zoom et déplacement) ----------
 function applyZoom() {
-  const z = view.zoom;
-  stage.style.transform = `scale(${z})`;
-  world.style.width = Math.ceil(stage.offsetWidth * z) + 'px';
-  world.style.height = Math.ceil(stage.offsetHeight * z) + 'px';
+  const z = view.zoom, v = vp.getBoundingClientRect();
+  // Assez de marge autour du contenu pour pouvoir centrer n’importe quelle carte, même en vue d’ensemble.
+  view.ox = Math.round(v.width * .5); view.oy = Math.round(v.height * .5);
+  stage.style.transform = `translate(${view.ox}px,${view.oy}px) scale(${z})`;
+  // Vue lointaine : titres lisibles, détails estompés (zoom sémantique).
+  const wasFar = stage.classList.contains('ec-far');
+  stage.style.setProperty('--inv', (1 / z).toFixed(3)); stage.classList.toggle('ec-far', z < .55);
+  if (z < .55 && (!wasFar || !stage.querySelector('.ec-far-summary'))) renderFar();
+  world.style.width = Math.ceil(stage.offsetWidth * z + 2 * view.ox) + 'px';
+  world.style.height = Math.ceil(stage.offsetHeight * z + 2 * view.oy) + 'px';
   $('[data-zoom-label]').textContent = Math.round(z * 100) + ' %';
 }
 function zoomTo(value, anchor) {
   const r = vp.getBoundingClientRect(), a = anchor || {x: r.width / 2, y: r.height / 2};
-  const at = {x: (vp.scrollLeft + a.x) / view.zoom, y: (vp.scrollTop + a.y) / view.zoom};
-  view.zoom = Math.max(.25, Math.min(2, value)); applyZoom();
-  vp.scrollLeft = Math.max(0, at.x * view.zoom - a.x); vp.scrollTop = Math.max(0, at.y * view.zoom - a.y);
+  const at = {x: (vp.scrollLeft + a.x - view.ox) / view.zoom, y: (vp.scrollTop + a.y - view.oy) / view.zoom};
+  view.zoom = Math.max(.2, Math.min(2, value)); applyZoom();
+  vp.scrollLeft = Math.max(0, at.x * view.zoom + view.ox - a.x); vp.scrollTop = Math.max(0, at.y * view.zoom + view.oy - a.y);
 }
 function paneRect(name) { const p = panes[name]; return {x: p.offsetLeft, y: p.offsetTop, w: p.offsetWidth, h: p.offsetHeight}; }
-function scrollToStage(x, y, smooth) { vp.scrollTo({left: Math.max(0, x * view.zoom), top: Math.max(0, y * view.zoom), behavior: smooth ? 'smooth' : 'auto'}); }
+function scrollToStage(x, y, smooth) { vp.scrollTo({left: Math.max(0, x * view.zoom + view.ox), top: Math.max(0, y * view.zoom + view.oy), behavior: smooth ? 'smooth' : 'auto'}); }
 function goTo(name) {
   closeMenus();
-  const r = paneRect(name), v = vp.getBoundingClientRect();
-  if (r.w * view.zoom > v.width - 48 && view.zoom > .5) { view.zoom = Math.max(.5, Math.min(view.zoom, (v.width - 48) / r.w)); applyZoom(); }
-  scrollToStage(r.x - 24 / view.zoom, r.y - 24 / view.zoom, true);
+  if (name !== 'send') closeInspector();
+  const r = paneRect(name), v = vp.getBoundingClientRect(), m = 24;
+  const z = Math.max(.5, Math.min(1, (v.width - 2 * m) / r.w));
+  const x = r.x - Math.max(m / z, (v.width / z - r.w) / 2), y = r.y - m / z;
+  camera(z, x, y);
   $$('.ec-nav [data-go]').forEach(b => b.classList.toggle('ec-current', b.dataset.go === name));
 }
-function fitAll() {
-  const v = vp.getBoundingClientRect(), b = ['students', 'calendar', 'messages', 'send'].map(paneRect);
-  const x0 = Math.min(...b.map(r => r.x)), y0 = Math.min(...b.map(r => r.y)), x1 = Math.max(...b.map(r => r.x + r.w)), y1 = Math.max(...b.map(r => r.y + r.h));
-  view.zoom = Math.max(.25, Math.min(1, (v.width - 64) / (x1 - x0), (v.height - 64) / (y1 - y0))); applyZoom();
-  scrollToStage(x0 - ((v.width / view.zoom) - (x1 - x0)) / 2, y0 - ((v.height / view.zoom) - (y1 - y0)) / 2, false);
+// Caméra : zoom et position animés ensemble (280 ms, départ rapide, arrivée douce).
+let camAnim = 0;
+function camera(z, x, y, ms = 280) {
+  cancelAnimationFrame(camAnim);
+  const z0 = view.zoom, x0 = (vp.scrollLeft - view.ox) / z0, y0 = (vp.scrollTop - view.oy) / z0;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) ms = 0;
+  const t0 = performance.now();
+  const step = now => {
+    const t = ms ? Math.min(1, (now - t0) / ms) : 1, k = 1 - Math.pow(1 - t, 4);
+    view.zoom = z0 + (z - z0) * k; applyZoom();
+    vp.scrollLeft = (x0 + (x - x0) * k) * view.zoom + view.ox; vp.scrollTop = (y0 + (y - y0) * k) * view.zoom + view.oy;
+    if (t < 1) camAnim = requestAnimationFrame(step);
+  };
+  camAnim = requestAnimationFrame(step);
+}
+function fitAll(smooth = true) {
+  closeInspector();
+  const v = vp.getBoundingClientRect();
+  const measure = () => { const b = ['students', 'calendar', 'messages', 'send'].map(paneRect); return {x0: Math.min(...b.map(r => r.x)), y0: Math.min(...b.map(r => r.y)), x1: Math.max(...b.map(r => r.x + r.w)), y1: Math.max(...b.map(r => r.y + r.h))}; };
+  // Deux passes : en vue lointaine les titres grandissent, ce qui change la hauteur des cartes.
+  let m = measure(), z = 1;
+  for (let i = 0; i < 3; i++) {
+    z = Math.max(.2, Math.min(1, (v.width - 64) / (m.x1 - m.x0), (v.height - 64) / (m.y1 - m.y0)));
+    const far = stage.classList.contains('ec-far'), farNext = z < .55;
+    stage.style.setProperty('--inv', (1 / z).toFixed(3)); stage.classList.toggle('ec-far', farNext);
+    const n = measure(); if (far === farNext && n.y1 === m.y1) break; m = n;
+  }
+  $$('.ec-nav [data-go]').forEach(b => b.classList.remove('ec-current'));
+  camera(z, m.x0 - ((v.width / z) - (m.x1 - m.x0)) / 2, m.y0 - ((v.height / z) - (m.y1 - m.y0)) / 2, smooth ? 280 : 0);
 }
 // Vue de départ : la première étape utile, à une taille lisible.
 function home(smooth) {
-  const v = vp.getBoundingClientRect();
   const step = !S.students.length ? 'students' : !S.appointments.length ? 'calendar' : 'students';
-  const r = paneRect(step);
-  view.zoom = Math.max(.6, Math.min(1, (v.width - 48) / r.w)); applyZoom();
-  scrollToStage(r.x - 24 / view.zoom, r.y - 24 / view.zoom, smooth);
+  const r = paneRect(step), v = vp.getBoundingClientRect(), m = 24;
+  const z = Math.max(.5, Math.min(1, (v.width - 2 * m) / r.w));
+  camera(z, r.x - Math.max(m / z, (v.width / z - r.w) / 2), r.y - m / z, smooth ? 280 : 0);
   $$('.ec-nav [data-go]').forEach(b => b.classList.toggle('ec-current', b.dataset.go === step));
 }
 function focusAppointment(id) {
@@ -1133,7 +1233,8 @@ vp.addEventListener('scroll', () => {
     const v = vp.getBoundingClientRect(), cx = v.left + v.width / 2, cy = v.top + v.height / 3;
     let best = null, bestD = Infinity;
     for (const [name, el] of Object.entries(panes)) { const r = el.getBoundingClientRect(); const dx = Math.max(r.left - cx, 0, cx - r.right), dy = Math.max(r.top - cy, 0, cy - r.bottom); const dist = Math.hypot(dx, dy); if (dist < bestD) { bestD = dist; best = name; } }
-    $$('.ec-nav [data-go]').forEach(b => b.classList.toggle('ec-current', b.dataset.go === best));
+    const far = view.zoom < .55;
+    $$('.ec-nav [data-go]').forEach(b => b.classList.toggle('ec-current', !far && b.dataset.go === best));
   });
 }, {passive: true});
 

@@ -101,7 +101,7 @@ export function linesFromOps(ops) {
   return lines;
 }
 const ALIGNS = new Set(['center', 'right', 'justify']);
-export function htmlFromOps(ops, {wrap = true} = {}) {
+export function htmlFromOps(ops, {wrap = true, blocks = false} = {}) {
   let out = '', list = null;
   const close = () => { if (list) { out += `</${list}>`; list = null; } };
   for (const line of linesFromOps(ops)) {
@@ -115,7 +115,8 @@ export function htmlFromOps(ops, {wrap = true} = {}) {
       continue;
     }
     close();
-    out += st ? `<div style="${st}">${content || '<br>'}</div>` : content + '<br>';
+    // blocks : une ligne = un bloc (éditeur), pour pouvoir régler l’espace entre les paragraphes
+    out += st ? `<div style="${st}">${content || '<br>'}</div>` : blocks ? `<div>${content || '<br>'}</div>` : content + '<br>';
   }
   close();
   return wrap ? `<div style="font-family:Calibri,Arial,Helvetica,sans-serif;font-size:11pt;line-height:1.45;color:#1d1d1f">${out}</div>` : out;

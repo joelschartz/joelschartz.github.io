@@ -1,14 +1,16 @@
 <!doctype html>
-<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="description" content="EntretienConnect · planifier les entretiens individuels avec les parents et préparer les messages."><meta name="theme-color" content="#F6F6F9" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="EntretienConnect"><title>EntretienConnect</title><link rel="icon" type="image/png" sizes="64x64" href="assets/icon-64.png"><link rel="apple-touch-icon" href="assets/icon-180.png"><link rel="manifest" href="manifest.json"><link rel="stylesheet" href="styles.css?v=E4.0"></head><body>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="description" content="EntretienConnect · planifier les entretiens individuels avec les parents et préparer les messages."><meta name="theme-color" content="#F6F6F9" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#111113" media="(prefers-color-scheme: dark)"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="EntretienConnect"><title>EntretienConnect</title><link rel="icon" type="image/png" sizes="64x64" href="assets/icon-64.png"><link rel="apple-touch-icon" href="assets/icon-180.png"><link rel="manifest" href="manifest.json"><link rel="stylesheet" href="styles.css?v=E4.4"></head><body>
 <div id="ec-app" class="ec-app" aria-label="EntretienConnect, plan de travail">
  <header class="ec-header">
+  <div class="ec-header-left">
   <button type="button" class="ec-brand" data-action="home" title="Revenir à la vue de départ, sans modifier les données" aria-label="EntretienConnect · revenir à la vue de départ"><img src="assets/icon-64.png" alt="" width="28" height="28" draggable="false"><strong>EntretienConnect</strong></button>
   <div class="ec-document"><span class="ec-document-title">Entretiens individuels</span><small data-document-meta></small></div>
+  </div>
   <nav class="ec-nav" aria-label="Aller à">
-   <button type="button" data-go="students"><span>1</span>Élèves</button>
-   <button type="button" data-go="calendar"><span>2</span>Calendrier</button>
-   <button type="button" data-go="messages"><span>3</span>Messages</button>
-   <button type="button" data-go="send"><span>4</span>Envoi</button>
+   <button type="button" data-go="students">Élèves</button>
+   <button type="button" data-go="calendar">Calendrier</button>
+   <button type="button" data-go="messages">Messages</button>
+   <button type="button" data-go="send">Envoi</button>
   </nav>
   <div class="ec-header-actions">
    <button type="button" class="ec-save" data-save title=""></button>
@@ -36,7 +38,8 @@
    <section class="ec-pane" data-pane="messages" aria-labelledby="ec-h-messages"></section>
    <section class="ec-pane" data-pane="send" aria-labelledby="ec-h-send"></section>
   </div></div></div>
-  <div class="ec-zoom" role="group" aria-label="Zoom"><button type="button" class="ec-button ec-icon" data-action="zoom-out" aria-label="Zoom arrière" title="Zoom arrière (⌘−)">−</button><button type="button" class="ec-button ec-percent" data-action="zoom-reset" title="100 %" data-zoom-label>100 %</button><button type="button" class="ec-button ec-icon" data-action="zoom-in" aria-label="Zoom avant" title="Zoom avant (⌘+)">+</button><button type="button" class="ec-button ec-icon" data-action="fit" aria-label="Tout voir" title="Tout voir (⌘0)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 7.5v-4h4M16.5 7.5v-4h-4M3.5 12.5v4h4M16.5 12.5v4h-4"/></svg></button></div>
+  <aside class="ec-inspector" data-inspector hidden aria-label="Aperçu du message"></aside>
+  <div class="ec-zoom" role="group" aria-label="Zoom"><button type="button" class="ec-button ec-icon" data-action="zoom-out" aria-label="Zoom arrière" title="Zoom arrière (⌘−)">−</button><button type="button" class="ec-button ec-percent" data-action="zoom-reset" title="100 %" data-zoom-label>100 %</button><button type="button" class="ec-button ec-icon" data-action="zoom-in" aria-label="Zoom avant" title="Zoom avant (⌘+)">+</button><button type="button" class="ec-button ec-map" data-action="fit" title="Vue d’ensemble (⌘0)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5 7.5 4l5 2 4.5-1.5v10L12.5 16l-5-2L3 15.5z"/><path d="M7.5 4v10M12.5 6v10"/></svg>Carte</button></div>
  </main>
  <aside class="ec-feedback" aria-live="polite"><span class="ec-message" data-message></span></aside>
  <dialog class="ec-dialog" data-dialog aria-labelledby="ec-dialog-title"></dialog>
@@ -44,4 +47,4 @@
  <input type="file" accept=".csv,.txt,text/csv,text/plain" hidden data-csv-file>
  <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden data-logo-file>
 </div>
-<script type="module" src="app.js?v=E4.0"></script></body></html>
+<script type="module" src="app.js?v=E4.4"></script></body></html>
