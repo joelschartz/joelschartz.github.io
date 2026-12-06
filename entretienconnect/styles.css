@@ -756,3 +756,10 @@ details.ec-signature[open]>summary{margin-bottom:10px}
 .ec-far-msg span.ec-far-custom{background:var(--blue-soft);color:var(--blue)}
 .ec-far-msg span.ec-far-unused{opacity:.45}
 .ec-far-stats{gap:calc(24px * var(--inv))!important}
+
+/* ═════════ E4.5 · l’aperçu se voit ═════════ */
+.ec-status .ec-status-eye{display:inline-flex;border-left:0!important;padding-left:0!important;margin-left:2px!important;opacity:.75;color:var(--blue);transition:opacity .15s}
+.ec-status .ec-status-eye svg{width:14px!important;height:14px!important;stroke-width:1.8}
+.ec-status:hover .ec-status-eye,.ec-status[aria-expanded="true"] .ec-status-eye{opacity:1}
+.ec-hint-eye{display:flex;align-items:center;gap:8px;color:var(--muted)}
+.ec-hint-eye svg{width:15px;height:15px;flex:none;color:var(--blue)}
