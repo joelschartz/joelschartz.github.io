@@ -1,8 +1,8 @@
 // EntretienConnect (web) · grande surface de travail : Élèves · Calendrier · Messages · Envoi.
-import * as M from './model.mjs?v=E5.1';
-import * as Auth from './auth.mjs?v=E5.1';
+import * as M from './model.mjs?v=E6.1';
+import * as Auth from './auth.mjs?v=E6.1';
 
-export const APP_VERSION = 'E5.1';
+export const APP_VERSION = 'E6.1';
 const root = document.getElementById('ec-app');
 const $ = (s, el = root) => el.querySelector(s);
 const $$ = (s, el = root) => [...el.querySelectorAll(s)];
@@ -101,7 +101,7 @@ function ask({title, body = '', actions = [{label: 'OK', value: true, kind: 'pri
     (form.querySelector('[autofocus]') || form.querySelector('.ec-dialog-actions .ec-primary'))?.focus();
   });
 }
-function closeMenus(except) { for (const d of $$('details[open]')) if (d !== except && !d.matches('.ec-guide,.ec-signature')) d.open = false; }
+function closeMenus(except) { for (const d of $$('details[open]')) if (d !== except && !d.matches('.ec-guide,.ec-signature,.ec-sig-fold')) d.open = false; }
 
 // ---------- Rendu ----------
 function render({skip = []} = {}) {
@@ -139,6 +139,7 @@ const icon = name => ({
   sort: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13M3.5 10h9M3.5 14.5h5"/></svg>',
   close: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.5 5.5 9 9M14.5 5.5l-9 9"/></svg>',
   back: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11.5 5.5 7 10l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  chev: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 8l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   magic: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 16 8.5-8.5M11 4.5v2M15.5 8.5h-2M14.5 5.5l-1.3 1.3M8 3.5l.5 1.5M16.5 12l-1.5-.5"/></svg>',
   copy: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="9.5" height="9.5" rx="2"/><path d="M13 7V5a1.5 1.5 0 0 0-1.5-1.5h-6A1.5 1.5 0 0 0 4 5v6a1.5 1.5 0 0 0 1.5 1.5H7"/></svg>',
   send: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10 16.5 4l-4.5 12.5-2.5-5z"/><path d="m9.5 11.5 7-7.5"/></svg>',
@@ -671,6 +672,7 @@ const CHANNELS = [['email', 'Confirmations'], ['reminder', 'Rappels'], ['eb', 'e
 function reminderRule() { const d = S.settings.reminderDays; return `${d === 0 ? 'le jour même' : d === 1 ? 'la veille' : d + ' jours avant'} à ${S.settings.reminderTime}`; }
 // Vue d’ensemble : une ligne par contact, une colonne par envoi (confirmation, rappel, e-Bichelchen).
 function renderSend() {
+  captureDrafts();
   const now = new Date();
   const lists = Object.fromEntries(CHANNELS.map(([c]) => [c, M.sendEntries(S, c, now)]));
   const count = c => [lists[c].filter(e => M.isSent(S, e)).length, lists[c].length];
@@ -680,7 +682,7 @@ function renderSend() {
   if (DEMO) notes.push('<p class="ec-note"><strong>Démonstration</strong> · La connexion et l’envoi sont simulés : aucun e-mail ne part, la classe est fictive.</p>');
   else if (DIRECT && !ui.seenPreview) notes.push('<p class="ec-hint-line">Touchez une case pour l’aperçu. Les e-mails partent de votre boîte education.lu, avec la mise en forme et le logo. Un rappel attend dans votre « Boîte d’envoi » jusqu’au moment affiché ; pour l’annuler, supprimez-le là.</p>');
   else if (!ui.seenPreview) notes.push(`<p class="ec-hint-line">Touchez une case pour l’aperçu : vous pouvez modifier le message pour cet élève ou l’ouvrir dans ${S.settings.mailClient === 'outlook' ? 'Outlook' : 'votre messagerie'}.</p>`);
-  if (DEMO || ui.seenPreview) notes.push(`<p class="ec-hint-line ec-hint-eye">${icon('eye')}Chaque message s’ouvre d’un clic sur son état : aperçu, puis « Modifier » pour cet élève seulement.</p>`);
+  if (DEMO || ui.seenPreview) notes.push(`<p class="ec-hint-line ec-hint-eye">${icon('chev')}<span>Un clic sur l’état d’un message le déplie juste en dessous ; plusieurs peuvent rester ouverts.</span>${expanded.size > 1 ? `<button type="button" class="ec-link" data-close-all>Tout refermer (${expanded.size})</button>` : ''}</p>`);
   if (DEMO && lists.email.length && !demoPreviewed.has('all')) { demoPreviewed.add('all'); expanded.clear(); expanded.add(lists.email[0].id); }
   const byStudent = new Map();
   for (const [c] of CHANNELS) for (const e of lists[c]) { if (!byStudent.has(e.student.id)) byStudent.set(e.student.id, {student: e.student, appointment: e.appointment, contacts: new Map(), eb: null}); const g = byStudent.get(e.student.id); if (c === 'eb') g.eb = e; else { const key = e.id.split(':')[3]; if (!g.contacts.has(key)) g.contacts.set(key, {}); g.contacts.get(key)[c] = e; } }
@@ -694,20 +696,22 @@ function renderSend() {
     const bad = c !== 'eb' && !e.recipients.every(M.validEmail);
     const label = sent ? `${icon('check')}${c === 'reminder' && DIRECT ? 'programmé' : c === 'eb' ? 'copié' : 'envoyé'}` : failed ? `${icon('close')}échec` : bad ? 'adresse ?' : due ? `${icon('clock')}${late ? 'dépassé' : esc(M.formatDateShort(M.isoDate(due)).replace(/^\S+ /, '') + ' · ' + M.formatTime(due.getHours() * 60 + due.getMinutes()))}` : c === 'eb' ? 'à copier' : 'à envoyer';
     const pick = DIRECT && c !== 'eb' && !bad && !sent ? `<label class="ec-pick" title="Inclure dans l’envoi"><input type="checkbox" data-demo-pick${demoPicked(e, sent) ? ' checked' : ''}${demoBusy ? ' disabled' : ''}></label>` : '';
-    return `<td class="ec-cell${sent ? ' ec-is-sent' : ''}${failed || bad ? ' ec-send-failed' : ''}${late ? ' ec-cell-late' : ''}" data-entry="${esc(e.id)}"${c === 'eb' ? ` rowspan="ROWS"` : ''}><div class="ec-cell-in">${pick}<button type="button" class="ec-status" data-preview aria-expanded="${open}" title="Aperçu et modification de ce message">${label}<span class="ec-status-eye">${icon('eye')}</span></button></div></td>`;
+    return `<td class="ec-cell${sent ? ' ec-is-sent' : ''}${failed || bad ? ' ec-send-failed' : ''}${late ? ' ec-cell-late' : ''}" data-entry="${esc(e.id)}"${c === 'eb' ? ` rowspan="ROWS"` : ''}><div class="ec-cell-in">${pick}<button type="button" class="ec-status" data-preview aria-expanded="${open}" title="${open ? 'Replier ce message' : 'Déplier ce message : aperçu et modification'}">${label}${S.messageOverrides[M.overrideKey(e.channel, e.student.id, e.appointment.id, e.language)] ? `<span class="ec-status-own" title="Modifié pour cet élève">${icon('pencil')}</span>` : ''}<span class="ec-status-chev">${icon('chev')}</span></button></div></td>`;
   };
-  const preview = e => {
-    if (editing === e.id) return editorRow(e);
+  const preview = (e, grouped = false) => {
+    if (editingIds.has(e.id)) return editorRow(e, grouped);
     const msg = M.renderMessage(S, {kind: e.kind, student: e.student, appointment: e.appointment, language: e.language});
     const sent = M.isSent(S, e), c = e.channel, kindLabel = c === 'email' ? 'Confirmation' : c === 'reminder' ? 'Rappel' : 'e-Bichelchen';
-    const out = !DIRECT && c !== 'eb' ? `<button type="button" class="ec-button ec-primary ec-wide" data-open-mail${e.recipients.every(M.validEmail) ? '' : ' disabled title="Adresse e-mail invalide"'}>${icon('send')}${S.settings.mailClient === 'outlook' ? 'Ouvrir dans Outlook' : 'Ouvrir dans la messagerie'}</button>`
-      : c === 'eb' ? `<button type="button" class="ec-button ec-primary ec-wide" data-copy>${icon('copy')}Copier le texte</button>` : '';
+    const out = !DIRECT && c !== 'eb' ? `<button type="button" class="ec-button ec-primary" data-open-mail${e.recipients.every(M.validEmail) ? '' : ' disabled title="Adresse e-mail invalide"'}>${icon('send')}${S.settings.mailClient === 'outlook' ? 'Ouvrir dans Outlook' : 'Ouvrir dans la messagerie'}</button>`
+      : c === 'eb' ? `<button type="button" class="ec-button ec-primary" data-copy>${icon('copy')}Copier le texte</button>` : '';
     const second = [!DIRECT && c !== 'eb' ? `<button type="button" class="ec-button" data-copy>${icon('copy')}Copier</button>` : '', `<button type="button" class="ec-button" data-edit-override>${icon('pencil')}Modifier</button>`, msg.overridden ? '<button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : ''].join('');
     const mark = !DIRECT || c === 'eb' || sent ? `<button type="button" class="ec-link ec-mark" data-toggle-sent>${icon('check')}${sent ? 'Marquer comme non envoyé' : c === 'eb' ? 'Marquer comme copié' : 'Marquer comme envoyé'}</button>` : '';
     const fail = sendErrors.has(e.id) && !sent ? `<p class="ec-fail-reason">${icon('close')}${esc(sendErrors.get(e.id))}</p>` : '';
-    return `<div class="ec-preview" data-preview-of="${esc(e.id)}"><div class="ec-preview-meta"><strong class="ec-preview-who">${esc(e.student.name)}</strong><span class="ec-preview-to">${esc(e.recipients.join(', ') || 'sans adresse')}</span><span class="ec-preview-kind">${kindLabel} · ${esc(M.LANGUAGE_LABELS[e.language] || M.LANGUAGE_SHORT[e.language])} · ${esc(e.contactLabel)}${msg.overridden ? ' · <em>modifié pour cet élève</em>' : ''}</span><button type="button" class="ec-to-cell" data-to-cell>${icon('back')}Retour à la ligne</button><button type="button" class="ec-icon-button" data-inspector-close title="Fermer (Échap)">${icon('close')}</button></div><h3 class="ec-preview-title">${esc(msg.subject)}</h3><div class="ec-preview-body">${msg.html}</div>${fail}<div class="ec-preview-actions">${out}<div class="ec-preview-second">${second}</div>${mark ? `<div class="ec-preview-mark">${mark}</div>` : ''}</div></div>${farCard(e)}`;
+    const lang = esc(M.LANGUAGE_LABELS[e.language] || M.LANGUAGE_SHORT[e.language]);
+    const meta = grouped ? (c === 'eb' ? lang : `${lang} · ${esc(e.contactLabel)}`) : c === 'eb' ? `${kindLabel} · ${lang}` : `${kindLabel} · ${lang} · ${esc(e.contactLabel)}`;
+    const to = c === 'eb' ? '' : `<span class="ec-detail-to">${esc(e.recipients.join(', ') || 'sans adresse')}</span>`;
+    return `<div class="ec-detail" data-preview-of="${esc(e.id)}"><div class="ec-detail-head"><div class="ec-detail-what"><strong>${grouped ? kindLabel : esc(e.student.name)}</strong><span>${meta}${msg.overridden ? ' · <em>modifié pour cet élève</em>' : ''}</span>${to}</div><button type="button" class="ec-icon-button" data-detail-close title="Refermer">${icon('close')}</button></div><h3 class="ec-detail-subject">${esc(msg.subject)}</h3><div class="ec-detail-body ec-preview-body">${msg.html}</div>${fail}<div class="ec-detail-actions">${out}${second}<span class="ec-grow"></span>${mark}</div></div>`;
   };
-  inspectorBuild = preview;
   const body = groups.map(g => {
     const contacts = [...g.contacts.values()];
     const n = Math.max(1, contacts.length);
@@ -721,7 +725,11 @@ function renderSend() {
       const eb = hasEb && i === 0 ? cell(g.eb, 'eb').replace('rowspan="ROWS"', `rowspan="${n}"`) : '';
       rows.push(`<tr class="${i === n - 1 ? 'ec-group-end' : ''}">${head}${who}${when}${cell(ct?.email, 'email')}${cell(ct?.reminder, 'reminder')}${eb}</tr>`);
     }
-    const open = [...contacts.flatMap(ct => [ct.email, ct.reminder]), g.eb].find(e => e && expanded.has(e.id));
+    // Opened messages unfold right under the student, in table order; several can stay open.
+    const open = [...contacts.map(ct => ct.email), ...contacts.map(ct => ct.reminder), g.eb].filter(e => e && expanded.has(e.id));
+    if (open.length) for (let k = 0; k < rows.length; k++) rows[k] = rows[k].replace('<tr class="', '<tr class="ec-open-group ');
+    if (open.length === 1) rows.push(`<tr class="ec-detail-row"><td colspan="${cols}">${preview(open[0])}</td></tr>`);
+    else if (open.length) rows.push(`<tr class="ec-detail-row"><td colspan="${cols}"><div class="ec-detail-group"><div class="ec-detail-group-head"><strong>${esc(g.student.name)}</strong><span>${open.length} messages ouverts</span></div>${open.map(e => preview(e, true)).join('')}</div></td></tr>`);
     return rows.join('');
   }).join('');
   const stat = (c, title, verb) => {
@@ -743,14 +751,8 @@ function renderSend() {
   const actions = DIRECT ? '' : `<label class="ec-inline">Messagerie <select data-mail-client><option value="outlook"${S.settings.mailClient !== 'mailto' ? ' selected' : ''}>Outlook sur le web</option><option value="mailto"${S.settings.mailClient === 'mailto' ? ' selected' : ''}>Application de messagerie</option></select></label>`;
   const sub = CHANNELS.map(([c, label]) => { const [d, t] = count(c); return `${label} ${d}/${t}`; }).join(' · ');
   panes.send.innerHTML = paneHead('send', 'Envoi', null, 'Chaque message, contact par contact.', actions) + (DIRECT ? accountCard() : '') + stats + notes.join('') + table;
-  renderInspector();
 }
 panes.messages.addEventListener('toggle', e => { if (e.target.matches?.('.ec-signature')) { ui.sigOpen = e.target.open; saveUi(); } }, true);
-// Aperçu = une carte de la surface, à droite de l’Envoi, au même zoom que tout le reste.
-// Règle : ouvrir, changer de message, modifier ou fermer ne change jamais le zoom.
-const insp = $('[data-inspector]'), linkLine = $('[data-link-line]');
-const card = {placed: false, x: 0, y: 0, reveal: false, dirty: false, pending: null, backZoom: null};
-let inspectorBuild = null;
 // Vue lointaine : un résumé lisible par carte, à la place des détails.
 function farSummary(name) {
   const now = new Date();
@@ -781,120 +783,41 @@ function renderFar() {
   }
 }
 renderStudents = farAfter(renderStudents); renderCalendar = farAfter(renderCalendar); renderMessages = farAfter(renderMessages); renderSend = farAfter(renderSend);
-function renderInspector() {
-  const id = [...expanded][0], e = id && entryById(id);
-  if (!e || !inspectorBuild) { insp.hidden = true; insp.innerHTML = ''; linkLine.setAttribute('hidden', ''); card.placed = false; card.dirty = false; card.pending = null; applyZoom(); return; }
-  const scroll = insp.querySelector('.ec-preview-body')?.scrollTop || 0;
-  insp.innerHTML = inspectorBuild(e); insp.hidden = false;
-  insp.classList.toggle('ec-is-editing', editing === e.id);
-  if (editing !== e.id) card.dirty = false;
-  if (!card.placed) placeCard(); else followRow();
-  insp.style.left = card.x + 'px'; insp.style.top = card.y + 'px';
-  const body = insp.querySelector('.ec-preview-body'); if (body && editing !== e.id) body.scrollTop = scroll;
-  applyZoom();
-  if (card.reveal) { card.reveal = false; revealCard(); }
-}
-// Stage coordinates of an element (the stage is only translated and scaled).
-function stageBox(el) {
-  const s = stage.getBoundingClientRect(), r = el.getBoundingClientRect(), z = view.zoom;
-  return {x: (r.left - s.left) / z, y: (r.top - s.top) / z, w: r.width / z, h: r.height / z};
-}
-function selectedCell() { return panes.send.querySelector('.ec-status[aria-expanded="true"]'); }
-// First opening: next to the Envoi card, at the height of the chosen line. Then it stays put.
-function placeCard() {
-  const r = paneRect('send'), cell = selectedCell(), b = cell && cell.offsetParent ? stageBox(cell) : null;
-  card.x = r.x + r.w + 32;
-  card.y = Math.max(r.y, b ? b.y + b.h / 2 - 64 : r.y);
-  card.placed = true;
-}
-// The card stays put while the chosen line is beside it; a line far above or below brings it along.
-function followRow() {
-  const cell = selectedCell(); if (!cell || !cell.offsetParent) return;
-  const b = stageBox(cell), sy = b.y + b.h / 2, h = insp.offsetHeight || 400;
-  if (sy >= card.y + 28 && sy <= card.y + Math.min(h, 320)) return;
-  const r = paneRect('send');
-  card.y = Math.max(r.y, sy - 64);
-  card.reveal = true;
-}
-// Fine line from the Envoi card’s edge (at the chosen line) to the card.
-function syncCard() {
-  if (insp.hidden) { linkLine.setAttribute('hidden', ''); return; }
-  const far = stage.classList.contains('ec-far');
-  const z = $('[data-comfort]', insp);
-  if (z) {
-    const low = view.zoom < .9, back = card.backZoom && !low;
-    z.hidden = far || (!low && !back);
-    if (!z.hidden) z.innerHTML = low ? `<span>Zoom : ${Math.round(view.zoom * 100)} %</span><button type="button" class="ec-link" data-read-zoom>Zoom à 100 %</button>`
-      : `<span>Zoom : 100 %</span><button type="button" class="ec-link" data-back-zoom>Revenir à ${Math.round(card.backZoom * 100)} %</button>`;
+// Unsaved edits survive any re-render (opening another message, marking one as sent…).
+const drafts = new Map(), dirtyIds = new Set();
+function captureDrafts() {
+  for (const d of panes.send.querySelectorAll('.ec-detail-editing')) {
+    const id = d.dataset.previewOf, el = d.querySelector('[data-rich-ov]');
+    if (el && editingIds.has(id)) drafts.set(id, {html: el.innerHTML, subject: d.querySelector('[data-ov-subject]')?.value ?? ''});
   }
-  const cell = selectedCell();
-  if (far || !cell || !cell.offsetParent) { linkLine.setAttribute('hidden', ''); return; }
-  const r = paneRect('send'), b = stageBox(cell), sx = r.x + r.w, sy = b.y + b.h / 2;
-  const top = card.y + 28, bottom = card.y + Math.max(56, insp.offsetHeight - 28), cy = Math.min(bottom, Math.max(top, sy));
-  const mid = sx + Math.min(16, (card.x - sx) / 2), rad = Math.min(6, Math.abs(cy - sy) / 2);
-  const d = Math.abs(cy - sy) < 1 ? `M${sx} ${sy}H${card.x}` : `M${sx} ${sy}H${mid - rad}Q${mid} ${sy} ${mid} ${sy + Math.sign(cy - sy) * rad}V${cy - Math.sign(cy - sy) * rad}Q${mid} ${cy} ${mid + rad} ${cy}H${card.x}`;
-  linkLine.querySelector('path').setAttribute('d', d);
-  const c = linkLine.querySelector('circle'); c.setAttribute('cx', sx); c.setAttribute('cy', sy); c.setAttribute('r', (2 / view.zoom).toFixed(2));
-  linkLine.removeAttribute('hidden');
 }
-// Minimal pan, never a zoom change: bring the card (or the chosen cell) just into view.
-// Bottom safe area keeps the zoom control off the card.
-function revealBox(x, y, w, h) {
-  const v = vp.getBoundingClientRect(), z = view.zoom, m = 24 / z, mb = 76 / z;
-  const vx = (vp.scrollLeft - view.ox) / z, vy = (vp.scrollTop - view.oy) / z, vw = v.width / z, vh = v.height / z;
-  let nx = vx, ny = vy;
-  if (w + 2 * m > vw || x - m < vx) nx = x - m; else if (x + w + m > vx + vw) nx = x + w + m - vw;
-  if (h + m + mb > vh || y - m < vy) ny = y - m; else if (y + h + mb > vy + vh) ny = y + h + mb - vh;
-  if (Math.abs(nx - vx) > .5 || Math.abs(ny - vy) > .5) camera(z, nx, ny);
+// Opening or closing never moves what you are looking at: the anchor keeps its place on screen.
+function stableRender(anchorId) {
+  const find = () => anchorId ? panes.send.querySelector(`[data-entry="${CSS.escape(anchorId)}"] .ec-status`) : null;
+  let el = find();
+  if (!el) { const v = vp.getBoundingClientRect(); el = [...panes.send.querySelectorAll('.ec-status[data-preview]')].find(x => x.getBoundingClientRect().top >= v.top); anchorId = el?.closest('[data-entry]')?.dataset.entry; }
+  const before = el?.getBoundingClientRect().top;
+  renderSend();
+  const after = find()?.getBoundingClientRect().top;
+  if (before != null && after != null && Math.abs(after - before) > .5) vp.scrollTop += after - before;
 }
-// Card and chosen cell together when both fit; otherwise the card, and only the card’s head vertically.
-function revealCard() {
-  if (insp.hidden) return;
-  const cell = selectedCell(), w = insp.offsetWidth, h = insp.offsetHeight;
-  const v = vp.getBoundingClientRect(), z = view.zoom;
-  if (cell && cell.offsetParent) {
-    const b = stageBox(cell), x1 = card.x + w, p = paneRect('send'), x0 = x1 - p.x + 48 / z <= v.width / z ? p.x : b.x;
-    if (x1 - x0 + 48 / z <= v.width / z) { const y0 = Math.min(b.y, card.y), y1 = Math.max(b.y + b.h, card.y + Math.min(h, v.height / z - 100 / z)); return revealBox(x0, y0, x1 - x0, y1 - y0); }
+function detailOf(id) { return panes.send.querySelector(`.ec-detail[data-preview-of="${CSS.escape(id)}"]`); }
+function closeDetail(id, {force = false} = {}) {
+  if (!force && editingIds.has(id) && dirtyIds.has(id)) {
+    const host = detailOf(id); if (!host) return;
+    host.querySelector('.ec-unsaved-edit')?.remove();
+    host.insertAdjacentHTML('afterbegin', `<div class="ec-unsaved-edit" role="alert"><strong>Modifications non enregistrées</strong><div><button type="button" class="ec-button ec-primary ec-small" data-unsaved-save>Enregistrer et refermer</button><button type="button" class="ec-button ec-small" data-unsaved-drop>Ignorer</button><button type="button" class="ec-button ec-small ec-quiet" data-unsaved-stay>Rester</button></div></div>`);
+    return;
   }
-  revealBox(card.x, card.y, w, Math.min(h, v.height / z - 100 / z));
+  expanded.delete(id); editingIds.delete(id); drafts.delete(id); dirtyIds.delete(id);
+  stableRender(id);
 }
-function revealCell() { const c = selectedCell(); if (c && c.offsetParent) { const b = stageBox(c); revealBox(Math.max(paneRect('send').x, b.x - 420), b.y, b.w + 420, b.h); } }
-function closeInspector() { if (!expanded.size && !editing) return; if (guardEdit({close: true})) return; const cell = selectedCell(); expanded.clear(); editing = null; renderSend(); restoreCellFocus(cell); }
-function restoreCellFocus(cell) { const id = cell?.closest('[data-entry]')?.dataset.entry; const el = id && panes.send.querySelector(`[data-entry="${CSS.escape(id)}"] .ec-status`); el?.focus({preventScroll: true}); }
-// Unsaved changes: no dialog, a quiet line inside the editor.
-function guardEdit(pending) {
-  if (!editing || !card.dirty) return false;
-  card.pending = pending;
-  const host = $('.ec-preview-editing', insp); if (!host) return false;
-  host.querySelector('.ec-unsaved-edit')?.remove();
-  host.insertAdjacentHTML('afterbegin', `<div class="ec-unsaved-edit" role="alert"><strong>Modifications non enregistrées</strong><span>Enregistrer avant ${pending.close ? 'de fermer' : 'd’ouvrir un autre message'} ?</span><div><button type="button" class="ec-button ec-primary ec-small" data-unsaved-save>Enregistrer et continuer</button><button type="button" class="ec-button ec-small" data-unsaved-drop>Ignorer</button><button type="button" class="ec-button ec-small ec-quiet" data-unsaved-stay>Rester</button></div></div>`);
-  return true;
+function closeAllDetails() {
+  const dirty = [...expanded].filter(id => editingIds.has(id) && dirtyIds.has(id));
+  for (const id of [...expanded]) if (!dirty.includes(id)) { expanded.delete(id); editingIds.delete(id); drafts.delete(id); }
+  stableRender(null);
+  for (const id of dirty) closeDetail(id);
 }
-function runPending() {
-  const p = card.pending; card.pending = null; card.dirty = false; if (!p) return;
-  if (p.close) { const cell = selectedCell(); expanded.clear(); editing = null; renderSend(); restoreCellFocus(cell); }
-  else openEntry(p.id);
-}
-// Open (or switch) the message of one cell: new content, same card position, no camera move once open.
-function openEntry(id, {toggle = false, focus = false} = {}) {
-  if (guardEdit({id})) return;
-  const was = expanded.has(id), first = insp.hidden;
-  editing = null; expanded.clear();
-  if (toggle && was) { renderSend(); return; }
-  expanded.add(id); if (!ui.seenPreview) { ui.seenPreview = true; saveUi(); }
-  card.reveal = first; renderSend();
-  if (focus) panes.send.querySelector('.ec-status[aria-expanded="true"]')?.focus({preventScroll: true});
-}
-// Far view (< 55 %): a readable summary instead of tiny text.
-function farCard(e) {
-  const c = e.channel, sent = M.isSent(S, e), kind = c === 'email' ? 'Confirmation' : c === 'reminder' ? 'Rappel' : 'e-Bichelchen';
-  const due = c === 'reminder' ? M.reminderDueAt(e.appointment, S.settings) : null;
-  const when = d => `${M.formatDateShort(M.isoDate(d)).replace(/^\S+ /, '')} · ${M.formatTime(d.getHours() * 60 + d.getMinutes())}`;
-  const state = editing === e.id ? 'Modification en cours' : sent ? (c === 'eb' ? 'Copié' : c === 'reminder' && DIRECT ? 'Programmé' : 'Envoyé') : due ? `Prévu le ${when(due)}` : c === 'eb' ? 'À copier' : 'À envoyer';
-  return `<div class="ec-insp-far"><button type="button" class="ec-far-close" data-inspector-close aria-label="Fermer">${icon('close')}</button><b>${esc(e.student.name)}</b><span>${kind} · ${M.LANGUAGE_SHORT[e.language]}</span><span>Rendez-vous : ${esc(M.formatDateShort(e.appointment.date).replace(/^\S+ /, ''))} · ${M.formatTime(e.appointment.startMinutes)}</span><em>${state}</em><button type="button" class="ec-button ec-small" data-read-zoom>Lire à 100 %</button></div>`;
-}
-function readZoom() { card.backZoom = view.zoom < .9 ? view.zoom : card.backZoom; const v = vp.getBoundingClientRect(); camera(1, card.x - 24, card.y - 24); setTimeout(() => $('[data-rich-ov]', insp)?.focus({preventScroll: true}), 320); }
-function backZoom() { const z = card.backZoom; card.backZoom = null; if (!z) return; const v = vp.getBoundingClientRect(); camera(z, card.x - 24 / z, card.y - 24 / z); }
 function entryById(id) { for (const [c] of CHANNELS) { const e = M.sendEntries(S, c, new Date()).find(x => x.id === id); if (e) return e; } return null; }
 async function copyMessage(e) {
   const m = M.renderMessage(S, {kind: e.kind, student: e.student, appointment: e.appointment, language: e.language});
@@ -1042,7 +965,7 @@ ${reminder ? '<p class="ec-note">Chaque rappel part au moment prévu : le flux a
   mutation(s => { for (const id of ids) { const e = entryById(id); if (e) M.setSent(s, e, true); } }, `${n} message${plural} marqué${plural} comme envoyé${plural}.`);
 }
 // Modification pour un élève : directement dans l’aperçu, avec la même barre de mise en forme que les modèles.
-let editing = null;
+const editingIds = new Set();
 function overrideHtml(e) {
   const key = M.overrideKey(e.channel, e.student.id, e.appointment.id, e.language), cur = S.messageOverrides[key];
   if (cur) return M.htmlFromDelta(cur.deltaJson, {wrap: false});
@@ -1050,59 +973,44 @@ function overrideHtml(e) {
   const values = M.placeholderValues(e.student, e.appointment, S.settings, e.language);
   return M.htmlFromOps(M.decodeOps(t.deltaJson).map(o => typeof o.insert === 'string' ? {...o, insert: M.fillPlaceholders(o.insert, values)} : o), {wrap: false});
 }
-function editorRow(e) {
+function editorRow(e, grouped = false) {
   const msg = M.renderMessage(S, {kind: e.kind, student: e.student, appointment: e.appointment, language: e.language});
   const kindLabel = e.channel === 'email' ? 'Confirmation' : e.channel === 'reminder' ? 'Rappel' : 'e-Bichelchen';
   const sig = e.kind === 'eb' ? '' : M.htmlFromOps(M.signatureOps(S, e.language), {wrap: false}).replace(/(<br>)+$/, '');
   const logo = e.kind !== 'eb' && S.settings.useLogo && S.settings.logoDataUrl ? `<br><img src="${esc(S.settings.logoDataUrl)}" alt="" style="max-height:60px;max-width:220px">` : '';
-  return `<div class="ec-preview ec-preview-editing" data-preview-of="${esc(e.id)}"><div class="ec-preview-meta"><strong>Modifier · ${kindLabel}</strong><span>${esc(e.student.name)} · ${esc(e.contactLabel)} · ${M.LANGUAGE_SHORT[e.language]} · seulement pour ce message</span><div class="ec-comfort" data-comfort hidden></div><button type="button" class="ec-icon-button" data-inspector-close title="Fermer (Échap)">${icon('close')}</button></div>
-<label class="ec-preview-subject ec-subject-edit"><span>Objet</span><input data-ov-subject value="${esc(msg.subject)}"></label>
-<div class="ec-editor">${toolbar('override')}<div class="ec-rich ec-preview-body" contenteditable="true" data-rich-ov>${overrideHtml(e)}</div></div>
-${sig ? `<div class="ec-sig-preview"><span>Signature, ajoutée automatiquement</span><div>${sig}${logo}</div></div>` : ''}
-<div class="ec-preview-actions">${msg.overridden ? '<button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : ''}<span class="ec-grow"></span><button type="button" class="ec-button" data-edit-cancel>Annuler</button><button type="button" class="ec-button ec-primary" data-edit-save>${icon('check')}Enregistrer</button></div></div>${farCard(e)}`;
+  const d = drafts.get(e.id), lang = M.LANGUAGE_LABELS[e.language] || M.LANGUAGE_SHORT[e.language];
+  return `<div class="ec-detail ec-detail-editing" data-preview-of="${esc(e.id)}"><div class="ec-detail-head"><div class="ec-detail-what"><strong>Modifier · ${grouped ? kindLabel : esc(e.student.name)}</strong><span>${grouped ? '' : kindLabel + ' · '}${esc(lang)}${e.channel === 'eb' ? '' : ' · ' + esc(e.contactLabel)} · seulement pour ce message</span></div><button type="button" class="ec-icon-button" data-detail-close title="Refermer">${icon('close')}</button></div>
+<label class="ec-subject-edit"><span>Objet</span><input data-ov-subject value="${esc(d ? d.subject : msg.subject)}"></label>
+<div class="ec-editor">${toolbar('override')}<div class="ec-rich ec-detail-body" contenteditable="true" data-rich-ov>${d ? d.html : overrideHtml(e)}</div></div>
+${sig ? `<details class="ec-sig-fold"><summary>Signature · ajoutée automatiquement</summary><div class="ec-sig-preview"><div>${sig}${logo}</div></div></details>` : ''}
+<div class="ec-detail-actions">${msg.overridden ? '<button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : ''}<span class="ec-grow"></span><button type="button" class="ec-button" data-edit-cancel>Annuler</button><button type="button" class="ec-button ec-primary" data-edit-save>${icon('check')}Enregistrer</button></div></div>`;
 }
 function startEdit(e) {
-  editing = e.id; card.dirty = false; expanded.clear(); expanded.add(e.id); card.reveal = true; renderSend();
-  const el = $('[data-rich-ov]', insp); if (!el) return;
-  el.focus(); const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+  editingIds.add(e.id); drafts.delete(e.id); dirtyIds.delete(e.id); expanded.add(e.id); renderSend();
+  const el = detailOf(e.id)?.querySelector('[data-rich-ov]'); if (!el) return;
+  el.focus({preventScroll: true}); const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
 }
 function saveEdit(e) {
-  const el = $('[data-rich-ov]', insp), subject = $('[data-ov-subject]', insp)?.value ?? '';
+  const host = detailOf(e.id), el = host?.querySelector('[data-rich-ov]'), subject = host?.querySelector('[data-ov-subject]')?.value ?? '';
   if (!el) return;
   const key = M.overrideKey(e.channel, e.student.id, e.appointment.id, e.language);
   const delta = JSON.stringify(opsFromEditor(el));
-  editing = null; card.dirty = false;
+  editingIds.delete(e.id); drafts.delete(e.id); dirtyIds.delete(e.id);
   mutation(s => { s.messageOverrides[key] = {subject, deltaJson: delta}; }, `Message modifié pour ${e.student.name}.`) || renderSend();
 }
 const sendMouseDown = e => { if (e.target.closest('.ec-toolbar') && !e.target.closest('select')) e.preventDefault(); };
-panes.send.addEventListener('mousedown', sendMouseDown); insp.addEventListener('mousedown', sendMouseDown);
-async function sendToolbar(b) { const target = $('[data-rich-ov]', insp); if (target) await runToolbar(b, target); }
-insp.addEventListener('change', e => { const c = e.target.closest('.ec-toolbar [data-font], .ec-toolbar [data-size]'); if (c) sendToolbar(c); });
-insp.addEventListener('click', e => {
-  if (e.target.closest('[data-inspector-close]')) { closeInspector(); return; }
-  if (e.target.closest('[data-read-zoom]')) { readZoom(); return; }
-  if (e.target.closest('[data-to-cell]')) { revealCell(); return; }
-  if (e.target.closest('[data-back-zoom]')) { backZoom(); return; }
-  if (e.target.closest('[data-unsaved-stay]')) { card.pending = null; e.target.closest('.ec-unsaved-edit').remove(); return; }
-  if (e.target.closest('[data-unsaved-drop]')) { editing = null; runPending(); return; }
-  if (e.target.closest('[data-unsaved-save]')) { const id = insp.querySelector('[data-preview-of]')?.dataset.previewOf, entry = id && entryById(id); if (entry) saveEdit(entry); runPending(); return; }
-  sendClick(e);
-});
-insp.addEventListener('input', e => { if (e.target.closest('[data-rich-ov],[data-ov-subject]')) card.dirty = true; });
-// Keyboard: arrows move between messages like in a spreadsheet; the card stays where it is.
+panes.send.addEventListener('mousedown', sendMouseDown);
+async function sendToolbar(b) { const target = b.closest('.ec-detail')?.querySelector('[data-rich-ov]'); if (target) await runToolbar(b, target); }
+panes.send.addEventListener('change', e => { const c = e.target.closest('.ec-detail .ec-toolbar [data-font], .ec-detail .ec-toolbar [data-size]'); if (c) sendToolbar(c); });
+panes.send.addEventListener('input', e => { const d = e.target.closest('.ec-detail-editing'); if (d && e.target.closest('[data-rich-ov],[data-ov-subject]')) dirtyIds.add(d.dataset.previewOf); });
+// Keyboard: arrows move between message states like in a spreadsheet; Enter opens or closes.
 document.addEventListener('keydown', e => {
   if (document.querySelector('dialog[open]')) return;
-  if (e.key === 'Escape' && !insp.hidden) { if (card.pending) { card.pending = null; $('.ec-unsaved-edit', insp)?.remove(); return; } closeInspector(); return; }
   if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey) return;
   const a = document.activeElement;
-  if (a && (a.isContentEditable || a.matches('input,textarea,select'))) return;
-  const from = a?.matches?.('.ec-status[data-preview]') && panes.send.contains(a) ? a : (!insp.hidden ? selectedCell() : null);
-  if (!from) return;
-  const next = neighbourCell(from, e.key); if (!next) return;
-  e.preventDefault();
-  const id = next.closest('[data-entry]').dataset.entry, b = stageBox(next);
-  if (!insp.hidden) openEntry(id, {focus: true}); else next.focus({preventScroll: true});
-  revealBox(b.x, b.y, b.w, b.h);
+  if (!a?.matches?.('.ec-status[data-preview]') || !panes.send.contains(a)) return;
+  const next = neighbourCell(a, e.key); if (!next) return;
+  e.preventDefault(); next.focus();
 });
 function neighbourCell(from, key) {
   const all = [...panes.send.querySelectorAll('.ec-status[data-preview]')], r = from.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
@@ -1130,20 +1038,25 @@ function sendClick(e) {
   if (b.hasAttribute('data-demo-login')) { if (DEMO) demoLogin(); else { demoBusy = true; renderSend(); Auth.login('send').catch(err => { demoBusy = false; renderSend(); notice('Connexion impossible : ' + err.message); }); } return; }
   if (b.hasAttribute('data-demo-logout')) { if (DEMO) demoUser = null; else Auth.logout(); renderSend(); return; }
   if (b.hasAttribute('data-batch')) { const c = b.dataset.batch; if (DEMO) demoSend(c); else if (DIRECT) directSend(c); else batchSend(c); return; }
+  if (b.hasAttribute('data-close-all')) { closeAllDetails(); return; }
   const row = b.closest('[data-entry]') || b.closest('[data-preview-of]');
   const id = row?.dataset.entry || row?.dataset.previewOf; if (!id) return;
   const entry = entryById(id); if (!entry) return;
   if (b.hasAttribute('data-toggle-sent')) { const v = !M.isSent(S, entry); mutation(s => { const fresh = entryById(id); if (fresh) M.setSent(s, fresh, v); }); return; }
-  if (b.hasAttribute('data-preview')) { openEntry(id, {toggle: true}); return; }
+  if (b.hasAttribute('data-preview')) { if (expanded.has(id)) closeDetail(id); else { expanded.add(id); if (!ui.seenPreview) { ui.seenPreview = true; saveUi(); } stableRender(id); } return; }
+  if (b.hasAttribute('data-detail-close')) { closeDetail(id); return; }
+  if (b.hasAttribute('data-unsaved-stay')) { b.closest('.ec-unsaved-edit').remove(); return; }
+  if (b.hasAttribute('data-unsaved-drop')) { closeDetail(id, {force: true}); return; }
+  if (b.hasAttribute('data-unsaved-save')) { saveEdit(entry); closeDetail(id, {force: true}); return; }
   if (b.hasAttribute('data-copy')) { copyMessage(entry); return; }
   if (b.hasAttribute('data-fail-reason')) { notice(`${entry.recipients.join(', ')} : ${sendErrors.get(entry.id) || 'échec'}`); return; }
   if (b.hasAttribute('data-open-mail')) { openMail(entry); return; }
   if (b.hasAttribute('data-edit-override')) { startEdit(entry); return; }
-  if (b.hasAttribute('data-edit-cancel')) { editing = null; card.dirty = false; renderSend(); return; }
+  if (b.hasAttribute('data-edit-cancel')) { editingIds.delete(id); drafts.delete(id); dirtyIds.delete(id); renderSend(); return; }
   if (b.hasAttribute('data-edit-save')) { saveEdit(entry); return; }
   const bar = b.closest('[data-toolbar]');
   if (bar) { sendToolbar(b); return; }
-  if (b.hasAttribute('data-reset-override')) { editing = null; const key = M.overrideKey(entry.channel, entry.student.id, entry.appointment.id, entry.language); mutation(s => { delete s.messageOverrides[key]; }, 'Le modèle s’applique de nouveau.'); }
+  if (b.hasAttribute('data-reset-override')) { editingIds.delete(id); drafts.delete(id); dirtyIds.delete(id); const key = M.overrideKey(entry.channel, entry.student.id, entry.appointment.id, entry.language); mutation(s => { delete s.messageOverrides[key]; }, 'Le modèle s’applique de nouveau.'); }
 }
 panes.send.addEventListener('change', e => {
   if (e.target.matches('[data-demo-pick]')) { const entry = entryById(e.target.closest('[data-entry]').dataset.entry); if (!entry) return; const sent = M.isSent(S, entry); if (sent) { if (e.target.checked) demoOn.add(entry.id); else demoOn.delete(entry.id); } else if (e.target.checked) demoOff.delete(entry.id); else demoOff.add(entry.id); renderSend(); return; }
@@ -1269,10 +1182,8 @@ function applyZoom() {
   const wasFar = stage.classList.contains('ec-far');
   stage.style.setProperty('--inv', (1 / z).toFixed(3)); stage.classList.toggle('ec-far', z < .55);
   if (z < .55 && (!wasFar || !stage.querySelector('.ec-far-summary'))) renderFar();
-  const cw = insp.hidden ? 0 : insp.offsetLeft + insp.offsetWidth + 48, ch = insp.hidden ? 0 : insp.offsetTop + insp.offsetHeight + 48;
-  world.style.width = Math.ceil(Math.max(stage.offsetWidth, cw) * z + 2 * view.ox) + 'px';
-  world.style.height = Math.ceil(Math.max(stage.offsetHeight, ch) * z + 2 * view.oy) + 'px';
-  if (typeof syncCard === 'function' && insp) syncCard();
+  world.style.width = Math.ceil(stage.offsetWidth * z + 2 * view.ox) + 'px';
+  world.style.height = Math.ceil(stage.offsetHeight * z + 2 * view.oy) + 'px';
   $('[data-zoom-label]').textContent = Math.round(z * 100) + ' %';
 }
 function zoomTo(value, anchor) {

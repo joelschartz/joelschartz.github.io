@@ -764,41 +764,54 @@ details.ec-signature[open]>summary{margin-bottom:10px}
 .ec-hint-eye{display:flex;align-items:center;gap:8px;color:var(--muted)}
 .ec-hint-eye svg{width:15px;height:15px;flex:none;color:var(--blue)}
 
-/* ═════════ E5.0 · l’aperçu est une carte de la surface ═════════ */
-.ec-stage>.ec-inspector{position:absolute;right:auto;bottom:auto;width:480px!important;max-height:760px;z-index:20;background:var(--paper);border:1px solid var(--line);border-radius:16px;box-shadow:0 8px 24px rgba(0,0,0,.07);display:flex;flex-direction:column;overflow:hidden;transform:none}
-.ec-stage>.ec-inspector.ec-is-editing{width:640px!important}
-.ec-stage>.ec-inspector .ec-preview{padding:24px 24px 0;flex:1 1 auto;min-height:0}
-.ec-stage>.ec-inspector .ec-preview-body{max-height:none;flex:0 1 auto;min-height:0;overflow:auto;font-size:15px;line-height:1.5}
-.ec-stage>.ec-inspector.ec-is-editing .ec-rich{min-height:280px;font-size:15px}
-.ec-stage>.ec-inspector .ec-preview-meta .ec-icon-button{top:16px;right:16px}
-.ec-link-line{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:19}
-.ec-link-line[hidden]{display:none}
-.ec-link-line path{fill:none;stroke:#5956d6;stroke-opacity:.4;stroke-width:1;stroke-linejoin:round}
-.ec-link-line circle{fill:#5956d6;fill-opacity:.55}
-.ec-far .ec-link-line{display:none}
-/* Confort de lecture : une ligne discrète dans l’en-tête, jamais imposée */
-.ec-comfort{display:flex;align-items:center;gap:10px;margin-top:4px;font-size:12px;color:var(--muted)}
-.ec-comfort[hidden]{display:none}
-.ec-comfort .ec-link,.ec-to-cell{font-size:12px;color:#5956d6;background:none;border:0;padding:0;cursor:pointer}
-.ec-comfort .ec-link:hover,.ec-to-cell:hover{text-decoration:underline}
-.ec-to-cell{display:inline-flex;align-items:center;gap:2px;margin-top:6px}
-.ec-to-cell svg{width:14px;height:14px}
-/* Modifications non enregistrées : une ligne dans l’éditeur, pas de fenêtre */
-.ec-unsaved-edit{display:grid;gap:4px;margin:0 0 14px;padding:12px 14px;border-radius:10px;background:#fdf6e9;border:1px solid #f0dfbd;font-size:13px;color:#1d1d1f}
+/* ═════════ E6.0 · les messages s’ouvrent sous l’élève, plusieurs à la fois ═════════ */
+.ec-detail-row>td{padding:4px 16px 16px!important;background:transparent!important;border-bottom:1px solid var(--line)!important}
+.ec-detail-row+.ec-detail-row>td{padding-top:0!important}
+.ec-matrix tbody tr.ec-open-group>td[rowspan],.ec-matrix tbody tr.ec-open-group.ec-group-end>td{border-bottom-color:transparent!important}
+.ec-detail{position:relative;max-width:760px;margin-left:auto;margin-right:auto;background:#fafafc;border:1px solid var(--line);border-radius:12px;padding:18px 20px 16px;animation:ec-unfold .22s cubic-bezier(.22,1,.36,1)}
+@keyframes ec-unfold{from{opacity:0;transform:translateY(-4px)}}
+@media (prefers-reduced-motion:reduce){.ec-detail{animation:none}}
+.ec-detail-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
+.ec-detail-what{display:grid;gap:2px;font-size:12.5px;color:var(--muted);line-height:1.45}
+.ec-detail-what strong{font-size:14px;font-weight:600;color:var(--ink)}
+.ec-detail-what em{font-style:normal;color:var(--warn)}
+.ec-detail-to{color:var(--ink)}
+.ec-detail-head .ec-icon-button{margin:-6px -8px 0 0}
+.ec-detail-subject{font-size:14px;font-weight:600;margin:0 0 10px;color:var(--ink)}
+.ec-detail-body{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:16px 18px;font-size:14px;line-height:1.55;max-height:420px;overflow:auto}
+.ec-detail-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}
+.ec-detail-actions .ec-grow{flex:1}
+.ec-detail-actions .ec-mark{font-size:12.5px}
+.ec-detail-editing .ec-subject-edit{display:flex;align-items:center;gap:10px;margin-bottom:10px;font-size:12.5px;color:var(--muted)}
+.ec-detail-editing .ec-subject-edit input{flex:1;font:inherit;font-size:14px;color:var(--ink);padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
+.ec-detail-editing .ec-editor{border:1px solid var(--line);border-radius:10px;background:var(--paper);overflow:hidden}
+.ec-detail-editing .ec-detail-body{border:0;border-radius:0;min-height:220px;max-height:520px;outline:none}
+.ec-detail-editing .ec-sig-preview{margin-top:10px;font-size:12.5px;color:var(--muted)}
+.ec-hint-eye{flex-wrap:wrap}
+.ec-hint-eye .ec-link{margin-left:auto;font-size:12px;color:#5956d6}
+/* Modifications non enregistrées : une ligne dans le message, pas de fenêtre */
+.ec-unsaved-edit{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#fdf6e9;border:1px solid #f0dfbd;font-size:13px}
 .ec-unsaved-edit strong{font-weight:600;color:#a66b12}
-.ec-unsaved-edit div{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
-/* Vue lointaine : résumé lisible à la place du texte miniature */
-.ec-insp-far{display:none}
-.ec-far .ec-stage>.ec-inspector>.ec-preview,.ec-stage.ec-far>.ec-inspector>.ec-preview{display:none}
-.ec-stage.ec-far>.ec-inspector>.ec-insp-far{display:grid;gap:calc(6px * var(--inv));padding:calc(16px * var(--inv));font-size:calc(12px * var(--inv));color:var(--muted)}
-.ec-stage.ec-far>.ec-inspector>.ec-insp-far b{font-size:calc(15px * var(--inv));color:var(--ink);font-weight:600}
-.ec-stage.ec-far>.ec-inspector>.ec-insp-far em{font-style:normal;color:#5956d6;font-weight:600}
-.ec-stage.ec-far>.ec-inspector>.ec-insp-far .ec-button{justify-self:start;margin-top:calc(6px * var(--inv));font-size:calc(12px * var(--inv));padding:calc(5px * var(--inv)) calc(12px * var(--inv));border-radius:calc(8px * var(--inv));height:auto;min-height:0}
-.ec-stage>.ec-inspector.ec-is-editing .ec-preview-actions{flex-direction:row;align-items:center;justify-content:flex-end;gap:8px}
-.ec-stage>.ec-inspector.ec-is-editing .ec-preview-actions .ec-button{width:auto}
-.ec-far-close{position:absolute;top:calc(8px * var(--inv));right:calc(8px * var(--inv));width:calc(28px * var(--inv));height:calc(28px * var(--inv));display:grid;place-items:center;border:0;border-radius:calc(8px * var(--inv));background:transparent;color:var(--muted);cursor:pointer}
-.ec-far-close:hover{background:var(--active)}
-.ec-far-close svg{width:calc(14px * var(--inv));height:calc(14px * var(--inv))}
-.ec-stage.ec-far>.ec-inspector>.ec-insp-far{position:relative;padding-right:calc(40px * var(--inv))}
-.ec-stage>.ec-inspector{transition:top .28s cubic-bezier(.22,1,.36,1)}
-@media (prefers-reduced-motion:reduce){.ec-stage>.ec-inspector{transition:none}}
+.ec-unsaved-edit div{display:flex;flex-wrap:wrap;gap:8px}
+/* E6.1 · vue d’ensemble sans les messages dépliés, regroupement par élève, signature repliée, chevrons */
+.ec-far .ec-detail-row{display:none}
+.ec-detail-group{max-width:760px;margin:0 auto;display:grid;gap:12px;background:#fafafc;border:1px solid var(--line);border-radius:12px;padding:14px 14px 14px;animation:ec-unfold .22s cubic-bezier(.22,1,.36,1)}
+.ec-detail-group-head{display:flex;align-items:baseline;gap:10px;padding:2px 6px 0}
+.ec-detail-group-head strong{font-size:14px;font-weight:600;color:var(--ink)}
+.ec-detail-group-head span{font-size:12.5px;color:var(--muted)}
+.ec-detail-group .ec-detail{max-width:none;margin:0;background:var(--paper);animation:none}
+.ec-detail-group .ec-detail .ec-detail-body{background:#fafafc}
+.ec-sig-fold{margin-top:10px;border:1px dashed var(--line);border-radius:10px;font-size:12.5px;color:var(--muted)}
+.ec-sig-fold>summary{list-style:none;cursor:pointer;height:36px;display:flex;align-items:center;gap:6px;padding:0 12px}
+.ec-sig-fold>summary::-webkit-details-marker{display:none}
+.ec-sig-fold>summary::before{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);transition:transform .15s}
+.ec-sig-fold[open]>summary::before{transform:rotate(45deg)}
+.ec-sig-fold .ec-sig-preview{margin:0 10px 10px;border:0;padding:6px 6px 0}
+.ec-status .ec-status-eye{display:none}
+.ec-status .ec-status-chev,.ec-status .ec-status-own{display:inline-flex;margin-left:2px;color:#5956d6}
+.ec-status .ec-status-chev{opacity:.6;transition:transform .2s,opacity .15s}
+.ec-status .ec-status-chev svg,.ec-status .ec-status-own svg{width:14px;height:14px}
+.ec-status .ec-status-own svg{width:12px;height:12px}
+.ec-status:hover .ec-status-chev{opacity:1}
+.ec-status[aria-expanded="true"] .ec-status-chev{transform:rotate(180deg);opacity:1}
+.ec-hint-eye>svg{width:15px;height:15px;color:#5956d6}
