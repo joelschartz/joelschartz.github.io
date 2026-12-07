@@ -507,9 +507,14 @@ export function setSent(snap, entry, value) {
 // Envoi groupé par Power Automate : un seul texte JSON avec tous les messages pas encore envoyés.
 // Le flux attend « sendAt » (heure UTC) avant chaque message ; les confirmations partent tout de suite.
 export const BATCH_GAP = 3000;
+// A personal text written for an earlier time must be checked before it goes out with the others.
+export function staleOverrideAt(snap, e) {
+  const ov = snap.messageOverrides[overrideKey(e.channel, e.student.id, e.appointment.id, e.language)];
+  return ov && ov.at && ov.at !== appointmentStamp(e.appointment) ? ov.at : null;
+}
 export function batchEntries(snap, channel, now = new Date()) {
   if (channel === 'eb') return [];
-  return sendEntries(snap, channel, now).filter(e => !isSent(snap, e) && e.recipients.length && e.recipients.every(validEmail));
+  return sendEntries(snap, channel, now).filter(e => !isSent(snap, e) && e.recipients.length && e.recipients.every(validEmail) && !staleOverrideAt(snap, e));
 }
 export function batchPayload(snap, channel, now = new Date()) {
   const messages = batchEntries(snap, channel, now).map(e => {

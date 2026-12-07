@@ -1,8 +1,8 @@
 // EntretienConnect (web) · grande surface de travail : Élèves · Calendrier · Messages · Envoi.
-import * as M from './model.mjs?v=E6.2';
-import * as Auth from './auth.mjs?v=E6.2';
+import * as M from './model.mjs?v=E6.3';
+import * as Auth from './auth.mjs?v=E6.3';
 
-export const APP_VERSION = 'E6.2';
+export const APP_VERSION = 'E6.3';
 const root = document.getElementById('ec-app');
 const $ = (s, el = root) => el.querySelector(s);
 const $$ = (s, el = root) => [...el.querySelectorAll(s)];
@@ -685,6 +685,7 @@ function renderSend() {
   if (sendFilter && !CHANNELS.some(([c]) => c === sendFilter)) sendFilter = null;
   const filterLabel = {email: 'les confirmations', reminder: 'les rappels', eb: 'les textes e-Bichelchen'}[sendFilter];
   if (DEMO || ui.seenPreview || sendFilter) notes.push(`<p class="ec-hint-line ec-hint-eye">${icon('chev')}<span>${sendFilter ? `Seulement ${filterLabel}.` : 'Un clic sur l’état d’un message le déplie juste en dessous ; plusieurs peuvent rester ouverts.'}</span>${expanded.size > 1 ? `<button type="button" class="ec-link" data-close-all>Tout refermer (${expanded.size})</button>` : ''}${sendFilter ? '<button type="button" class="ec-link ec-filter-off" data-filter-off>Tout afficher</button>' : ''}</p>`);
+  if (copyTrail && (sendFilter === 'eb' || !sendFilter)) notes.push(`<p class="ec-copy-trail">${icon('copy')}<span>Dernier texte copié : <strong>${esc(copyTrail.last)}</strong></span>${copyTrail.next ? `<span>Texte suivant : <strong>${esc(copyTrail.next)}</strong></span>` : '<span>Tous les textes sont copiés.</span>'}</p>`);
   if (DEMO && lists.email.length && !demoPreviewed.has('all')) { demoPreviewed.add('all'); expanded.clear(); expanded.add(lists.email[0].id); }
   const byStudent = new Map();
   for (const [c] of CHANNELS) for (const e of lists[c]) { if (!byStudent.has(e.student.id)) byStudent.set(e.student.id, {student: e.student, appointment: e.appointment, contacts: new Map(), eb: null}); const g = byStudent.get(e.student.id); if (c === 'eb') g.eb = e; else { const key = e.id.split(':')[3]; if (!g.contacts.has(key)) g.contacts.set(key, {}); g.contacts.get(key)[c] = e; } }
@@ -696,9 +697,9 @@ function renderSend() {
     const sent = M.isSent(S, e), open = expanded.has(e.id), failed = !sent && sendErrors.has(e.id);
     const due = c === 'reminder' ? M.reminderDueAt(e.appointment, S.settings) : null, late = !sent && due && due < now;
     const bad = c !== 'eb' && !e.recipients.every(M.validEmail), stale = staleOverride(e);
-    const label = sent ? `${icon('check')}${c === 'reminder' && DIRECT ? 'programmé' : c === 'eb' ? 'copié' : 'envoyé'}` : failed ? `${icon('close')}échec` : bad ? 'adresse ?' : due ? `${icon('clock')}${late ? 'dépassé' : esc(M.formatDateShort(M.isoDate(due)).replace(/^\S+ /, '') + ' · ' + M.formatTime(due.getHours() * 60 + due.getMinutes()))}` : c === 'eb' ? 'à copier' : 'à envoyer';
-    const pick = DIRECT && c !== 'eb' && !bad && !sent ? `<label class="ec-pick" title="Inclure dans l’envoi"><input type="checkbox" data-demo-pick${demoPicked(e, sent) ? ' checked' : ''}${demoBusy ? ' disabled' : ''}></label>` : '';
-    return `<td class="ec-cell${sent ? ' ec-is-sent' : ''}${failed || bad ? ' ec-send-failed' : ''}${late ? ' ec-cell-late' : ''}" data-entry="${esc(e.id)}"${c === 'eb' ? ` rowspan="ROWS"` : ''}><div class="ec-cell-in">${pick}<button type="button" class="ec-status" data-preview aria-expanded="${open}" title="${open ? 'Replier ce message' : 'Déplier ce message : aperçu et modification'}">${label}${stale ? `<span class="ec-status-stale" title="Le rendez-vous a changé depuis la modification">!</span>` : S.messageOverrides[M.overrideKey(e.channel, e.student.id, e.appointment.id, e.language)] ? `<span class="ec-status-own" title="Modifié pour cet élève">${icon('pencil')}</span>` : ''}<span class="ec-status-chev">${icon('chev')}</span></button></div></td>`;
+    const label = sent ? `${icon('check')}${c === 'reminder' && DIRECT ? 'programmé' : c === 'eb' ? 'copié' : 'envoyé'}` : failed ? `${icon('close')}échec` : bad ? 'Corriger l’adresse' : stale ? 'à vérifier' : due ? `${icon('clock')}${late ? 'dépassé' : esc(M.formatDateShort(M.isoDate(due)).replace(/^\S+ /, '') + ' · ' + M.formatTime(due.getHours() * 60 + due.getMinutes()))}` : c === 'eb' ? 'à copier' : 'à envoyer';
+    const pick = DIRECT && c !== 'eb' && !bad && !sent && !stale ? `<label class="ec-pick" title="Inclure dans l’envoi"><input type="checkbox" data-demo-pick${demoPicked(e, sent) ? ' checked' : ''}${demoBusy ? ' disabled' : ''}></label>` : '';
+    return `<td class="ec-cell${sent ? ' ec-is-sent' : ''}${failed || bad ? ' ec-send-failed' : ''}${late ? ' ec-cell-late' : ''}" data-entry="${esc(e.id)}"${c === 'eb' ? ` rowspan="ROWS"` : ''}><div class="ec-cell-in">${pick}${bad && !sent ? `<button type="button" class="ec-status ec-fix" data-jump="email" data-sid="${esc(e.student.id)}" data-slot="${e.id.split(':')[3].replace('contact', '')}" title="Corriger l’adresse dans la liste des élèves">${label}</button>` : ''}<button type="button" class="ec-status${bad && !sent ? ' ec-hidden' : ''}${stale && !sent ? ' ec-status-check' : ''}" data-preview aria-expanded="${open}" title="${open ? 'Replier ce message' : 'Déplier ce message : aperçu et modification'}">${label}${stale ? `<span class="ec-status-stale" title="Le rendez-vous a changé depuis la modification">!</span>` : S.messageOverrides[M.overrideKey(e.channel, e.student.id, e.appointment.id, e.language)] ? `<span class="ec-status-own" title="Message personnalisé">${icon('pencil')}</span>` : ''}<span class="ec-status-chev">${icon('chev')}</span></button></div></td>`;
   };
   const preview = (e, grouped = false) => {
     if (editingIds.has(e.id)) return editorRow(e, grouped);
@@ -708,13 +709,13 @@ function renderSend() {
       : c === 'eb' ? `<button type="button" class="ec-button ec-primary" data-copy-next>${icon('copy')}Copier et suivant</button><button type="button" class="ec-button" data-copy>Copier</button>` : '';
     const second = [!DIRECT && c !== 'eb' ? `<button type="button" class="ec-button" data-copy>${icon('copy')}Copier</button>` : '', `<button type="button" class="ec-button" data-edit-override>${icon('pencil')}Modifier</button>`, msg.overridden ? '<button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : `<button type="button" class="ec-button ec-quiet" data-jump="template" data-kind="${e.kind}" data-lang="${e.language}">Voir le modèle</button>`].join('');
     const stale = staleOverride(e);
-    const staleNote = stale ? `<div class="ec-stale-note" role="status"><strong>Le rendez-vous a changé</strong><span>Vous aviez modifié ce message pour le ${esc(stampLabel(stale))}. Il est maintenant prévu le ${esc(M.formatDateShort(e.appointment.date))} · ${M.formatTime(e.appointment.startMinutes)} : vérifiez le texte.</span><div><button type="button" class="ec-button ec-small" data-edit-override>${icon('pencil')}Modifier</button><button type="button" class="ec-button ec-small ec-quiet" data-reset-override>Revenir au modèle</button><button type="button" class="ec-link" data-ack-override>Le texte est correct</button></div></div>` : '';
+    const staleNote = stale ? `<div class="ec-stale-note" role="status"><strong>Le rendez-vous a changé</strong><span>${sent ? `Ce message personnalisé est parti avec l’ancien horaire (${esc(stampLabel(stale))}). Le rendez-vous est maintenant le ${esc(M.formatDateShort(e.appointment.date))} · ${M.formatTime(e.appointment.startMinutes)} : pensez à prévenir les parents.` : `Vous aviez personnalisé ce message pour le ${esc(stampLabel(stale))}. Le rendez-vous est maintenant le ${esc(M.formatDateShort(e.appointment.date))} · ${M.formatTime(e.appointment.startMinutes)}. Il ne partira pas avec les autres tant que vous ne l’avez pas vérifié.`}</span><div><button type="button" class="ec-button ec-small" data-edit-override>${icon('pencil')}Modifier</button><button type="button" class="ec-button ec-small ec-quiet" data-reset-override>Revenir au modèle</button><button type="button" class="ec-link" data-ack-override>Confirmer le texte actuel</button></div></div>` : '';
     const mark = !DIRECT || c === 'eb' || sent ? `<button type="button" class="ec-link ec-mark" data-toggle-sent>${icon('check')}${sent ? 'Marquer comme non envoyé' : c === 'eb' ? 'Marquer comme copié' : 'Marquer comme envoyé'}</button>` : '';
     const fail = sendErrors.has(e.id) && !sent ? `<p class="ec-fail-reason">${icon('close')}${esc(sendErrors.get(e.id))}</p>` : '';
     const lang = esc(M.LANGUAGE_LABELS[e.language] || M.LANGUAGE_SHORT[e.language]);
     const meta = grouped ? (c === 'eb' ? lang : `${lang} · ${esc(e.contactLabel)}`) : c === 'eb' ? `${kindLabel} · ${lang}` : `${kindLabel} · ${lang} · ${esc(e.contactLabel)}`;
     const to = c === 'eb' ? '' : `<span class="ec-detail-to">${esc(e.recipients.join(', ') || 'sans adresse')}</span>`;
-    return `<div class="ec-detail" data-preview-of="${esc(e.id)}"><div class="ec-detail-head"><div class="ec-detail-what"><strong>${grouped ? kindLabel : esc(e.student.name)}</strong><span>${meta}${msg.overridden ? ' · <em>modifié pour cet élève</em>' : ''}</span>${to}</div><button type="button" class="ec-icon-button" data-detail-close title="Refermer">${icon('close')}</button></div>${staleNote}<h3 class="ec-detail-subject">${esc(msg.subject)}</h3><div class="ec-detail-body ec-preview-body">${msg.html}</div>${fail}<div class="ec-detail-actions">${out}${second}<span class="ec-grow"></span>${mark}</div></div>`;
+    return `<div class="ec-detail" data-preview-of="${esc(e.id)}"><div class="ec-detail-head"><div class="ec-detail-what"><strong>${grouped ? kindLabel : esc(e.student.name)}</strong><span>${meta}${msg.overridden ? ' · <em>message personnalisé</em>' : ''}</span>${to}</div><button type="button" class="ec-icon-button" data-detail-close title="Refermer">${icon('close')}</button></div>${staleNote}<h3 class="ec-detail-subject">${esc(msg.subject)}</h3><div class="ec-detail-body ec-preview-body">${msg.html}</div>${fail}<div class="ec-detail-actions">${out}${second}<span class="ec-grow"></span>${mark}</div></div>`;
   };
   // Visible message columns: all of them, or only the one chosen in the progress strip.
   const show = c => !sendFilter || sendFilter === c;
@@ -745,6 +746,7 @@ function renderSend() {
     const [done, total] = count(c), left = lists[c].filter(e => !M.isSent(S, e) && (c === 'eb' || e.recipients.every(M.validEmail))).length;
     const picked = lists[c].filter(e => e.recipients.every(M.validEmail) && demoPicked(e, M.isSent(S, e))).length;
     let act = '';
+    if (sendFilter && sendFilter !== c) return `<div class="ec-stat${done === total && total ? ' ec-stat-done' : ''}" data-filter="${c}" role="button" tabindex="0" aria-pressed="false" title="Afficher seulement cette colonne"><div class="ec-stat-num">${done}<span> / ${total}</span></div><div class="ec-stat-label">${title} ${verb}${c === 'reminder' ? ` · ${esc(reminderRule())}` : ''}</div><div class="ec-progress"><i style="width:${total ? Math.round(done / total * 100) : 0}%"></i></div></div>`;
     if (c !== 'eb' && !DIRECT && left) act = `<button type="button" class="ec-button ec-small${c === 'email' ? ' ec-primary' : ''}" data-batch="${c}" title="Avec Power Automate">${icon('send')}${c === 'reminder' ? 'Tout programmer…' : 'Tout envoyer…'}</button>`;
     if (c !== 'eb' && DIRECT) act = `<button type="button" class="ec-button ec-primary ec-small" data-batch="${c}"${picked && msName() && !demoBusy ? '' : ' disabled'}${msName() ? '' : ' title="Connectez-vous d’abord"'}>${icon('send')}${c === 'reminder' ? 'Programmer' : 'Envoyer'} ${picked || ''}</button>`;
     return `<div class="ec-stat${done === total && total ? ' ec-stat-done' : ''}${sendFilter === c ? ' ec-stat-on' : ''}" data-filter="${c}" role="button" tabindex="0" aria-pressed="${sendFilter === c}" title="${sendFilter === c ? 'Tout afficher' : 'Afficher seulement cette colonne'}"><div class="ec-stat-num">${done}<span> / ${total}</span></div><div class="ec-stat-label">${title} ${verb}${c === 'reminder' ? ` · ${esc(reminderRule())}` : ''}</div><div class="ec-progress"><i style="width:${total ? Math.round(done / total * 100) : 0}%"></i></div>${act}</div>`;
@@ -801,10 +803,7 @@ function captureDrafts() {
   }
 }
 // A personal text written for another time: the appointment moved afterwards.
-function staleOverride(e) {
-  const ov = S.messageOverrides[M.overrideKey(e.channel, e.student.id, e.appointment.id, e.language)];
-  return ov && ov.at && ov.at !== M.appointmentStamp(e.appointment) ? ov.at : null;
-}
+function staleOverride(e) { return M.staleOverrideAt(S, e); }
 function stampLabel(at) { const [d, m] = at.split(' '); return `${M.formatDateShort(d)} · ${M.formatTime(Number(m))}`; }
 // Opening or closing never moves what you are looking at: the anchor keeps its place on screen.
 function stableRender(anchorId) {
@@ -877,7 +876,7 @@ function demoLogin() {
   setTimeout(() => { demoBusy = false; demoUser = 'prenom.nom@education.lu'; renderSend(); notice('Connecté avec Microsoft : la connexion reste active.'); }, 1100);
 }
 function demoSend(ch) {
-  const list = M.sendEntries(S, ch, new Date()).filter(e => demoPicked(e, M.isSent(S, e))); if (!list.length || demoBusy) return;
+  const list = M.sendEntries(S, ch, new Date()).filter(e => demoPicked(e, M.isSent(S, e)) && !staleOverride(e)); if (!list.length || demoBusy) return;
   demoBusy = true;
   const n = list.length, step = Math.max(45, Math.min(160, 5000 / n));
   const btn = $(`[data-batch="${ch}"]`, panes.send); if (btn) btn.disabled = true;
@@ -900,7 +899,7 @@ function demoSend(ch) {
 const DIRECT_GAP = 2000;
 async function directSend(ch) {
   const now = new Date();
-  const list = M.sendEntries(S, ch, now).filter(e => demoPicked(e, M.isSent(S, e))); if (!list.length || demoBusy) return;
+  const list = M.sendEntries(S, ch, now).filter(e => demoPicked(e, M.isSent(S, e)) && !staleOverride(e)); if (!list.length || demoBusy) return;
   const invalid = list.filter(e => !e.recipients.length || !e.recipients.every(M.validEmail));
   for (const e of invalid) sendErrors.set(e.id, 'Adresse e-mail invalide');
   const todo = list.filter(e => !invalid.includes(e));
@@ -983,6 +982,7 @@ ${reminder ? '<p class="ec-note">Chaque rappel part au moment prévu : le flux a
 // Modification pour un élève : directement dans l’aperçu, avec la même barre de mise en forme que les modèles.
 const editingIds = new Set();
 let sendFilter = null; // 'email' | 'reminder' | 'eb' | null
+let copyTrail = null;   // {last, next} after « Copier et suivant »
 function overrideHtml(e) {
   const key = M.overrideKey(e.channel, e.student.id, e.appointment.id, e.language), cur = S.messageOverrides[key];
   if (cur) return M.htmlFromDelta(cur.deltaJson, {wrap: false});
@@ -1030,7 +1030,7 @@ document.addEventListener('keydown', e => {
   e.preventDefault(); next.focus();
 });
 // ---------- Filter: the progress strip doubles as a column filter ----------
-function setFilter(c) { sendFilter = c; stableRender(null); }
+function setFilter(c) { sendFilter = c; if (c !== 'eb') copyTrail = null; stableRender(null); }
 panes.send.addEventListener('click', e => {
   const st = e.target.closest('.ec-stat[data-filter]'); if (!st || e.target.closest('button,input,label')) return;
   setFilter(sendFilter === st.dataset.filter ? null : st.dataset.filter);
@@ -1045,6 +1045,7 @@ async function copyNext(entry) {
   const next = [...all.slice(at + 1), ...all.slice(0, at)].find(x => x.id !== entry.id && !M.isSent(S, x));
   expanded.delete(entry.id); editingIds.delete(entry.id);
   if (next) expanded.add(next.id);
+  copyTrail = {last: entry.student.name, next: next?.student.name || ''};
   const sent = M.isSent(S, entry);
   if (!sent) mutation(s => { const fresh = entryById(entry.id); if (fresh) M.setSent(s, fresh, true); }, next ? `Copié pour ${entry.student.name}. Suivant : ${next.student.name}.` : 'Tous les textes e-Bichelchen ont été copiés.');
   else { renderSend(); notice(next ? `Suivant : ${next.student.name}.` : 'Tous les textes e-Bichelchen ont été copiés.'); }
@@ -1166,6 +1167,7 @@ function sendClick(e) {
   if (b.hasAttribute('data-edit-save')) { saveEdit(entry); return; }
   const bar = b.closest('[data-toolbar]');
   if (bar) { sendToolbar(b); return; }
+  if (b.hasAttribute('data-reset-override') && !b.dataset.armed) { b.dataset.armed = '1'; b.dataset.label = b.innerHTML; b.classList.add('ec-armed'); b.textContent = 'Effacer la personnalisation ?'; setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.classList.remove('ec-armed'); b.innerHTML = b.dataset.label; } }, 4000); return; }
   if (b.hasAttribute('data-reset-override')) { editingIds.delete(id); drafts.delete(id); dirtyIds.delete(id); const key = M.overrideKey(entry.channel, entry.student.id, entry.appointment.id, entry.language); mutation(s => { delete s.messageOverrides[key]; }, 'Le modèle s’applique de nouveau.'); }
 }
 panes.send.addEventListener('change', e => {
