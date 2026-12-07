@@ -823,7 +823,7 @@ details.ec-signature[open]>summary{margin-bottom:10px}
 .ec-who .ec-jump{font-weight:600;color:var(--ink)}
 .ec-who .ec-jump:hover{color:#5956d6}
 .ec-when .ec-jump{color:inherit}
-.ec-lang-tag.ec-jump{cursor:pointer}
+.ec-lang-tag.ec-jump{cursor:pointer;margin-right:6px;min-width:20px;text-align:center}
 .ec-lang-tag.ec-jump:hover{background:#eeeefc;color:#5956d6}
 .ec-jump-bad,.ec-jump-bad:hover{color:#c83c3c;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px}
 .ec-jump-bad:hover::after{color:#c83c3c!important}
