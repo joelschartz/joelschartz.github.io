@@ -764,9 +764,39 @@ details.ec-signature[open]>summary{margin-bottom:10px}
 .ec-hint-eye{display:flex;align-items:center;gap:8px;color:var(--muted)}
 .ec-hint-eye svg{width:15px;height:15px;flex:none;color:var(--blue)}
 
-/* ═════════ E4.6 · fenêtre étroite : l’aperçu en feuille ═════════ */
-.ec-sheet-backdrop{position:absolute;inset:0;z-index:24;background:rgba(29,29,31,.18);animation:ec-fade .18s ease}
-.ec-sheet-backdrop[hidden]{display:none}
-.ec-inspector.ec-inspector-sheet{left:50%;right:auto;top:16px;bottom:auto;max-height:calc(100% - 32px);width:min(560px,calc(100% - 32px))!important;transform:translateX(-50%);box-shadow:0 16px 48px rgba(0,0,0,.16)}
-.ec-inspector.ec-inspector-sheet .ec-preview-body{max-height:none;flex:0 1 auto}
-@keyframes ec-fade{from{opacity:0}}
+/* ═════════ E5.0 · l’aperçu est une carte de la surface ═════════ */
+.ec-stage>.ec-inspector{position:absolute;right:auto;bottom:auto;width:480px!important;max-height:760px;z-index:20;background:var(--paper);border:1px solid var(--line);border-radius:16px;box-shadow:0 8px 24px rgba(0,0,0,.07);display:flex;flex-direction:column;overflow:hidden;transform:none}
+.ec-stage>.ec-inspector.ec-is-editing{width:640px!important}
+.ec-stage>.ec-inspector .ec-preview{padding:24px 24px 0;flex:1 1 auto;min-height:0}
+.ec-stage>.ec-inspector .ec-preview-body{max-height:none;flex:0 1 auto;min-height:0;overflow:auto;font-size:15px;line-height:1.5}
+.ec-stage>.ec-inspector.ec-is-editing .ec-rich{min-height:280px;font-size:15px}
+.ec-stage>.ec-inspector .ec-preview-meta .ec-icon-button{top:16px;right:16px}
+.ec-link-line{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none;z-index:19}
+.ec-link-line[hidden]{display:none}
+.ec-link-line path{fill:none;stroke:#5956d6;stroke-opacity:.4;stroke-width:1;stroke-linejoin:round}
+.ec-link-line circle{fill:#5956d6;fill-opacity:.55}
+.ec-far .ec-link-line{display:none}
+/* Confort de lecture : une ligne discrète dans l’en-tête, jamais imposée */
+.ec-comfort{display:flex;align-items:center;gap:10px;margin-top:4px;font-size:12px;color:var(--muted)}
+.ec-comfort[hidden]{display:none}
+.ec-comfort .ec-link,.ec-to-cell{font-size:12px;color:#5956d6;background:none;border:0;padding:0;cursor:pointer}
+.ec-comfort .ec-link:hover,.ec-to-cell:hover{text-decoration:underline}
+.ec-to-cell{display:inline-flex;align-items:center;gap:2px;margin-top:6px}
+.ec-to-cell svg{width:14px;height:14px}
+/* Modifications non enregistrées : une ligne dans l’éditeur, pas de fenêtre */
+.ec-unsaved-edit{display:grid;gap:4px;margin:0 0 14px;padding:12px 14px;border-radius:10px;background:#fdf6e9;border:1px solid #f0dfbd;font-size:13px;color:#1d1d1f}
+.ec-unsaved-edit strong{font-weight:600;color:#a66b12}
+.ec-unsaved-edit div{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+/* Vue lointaine : résumé lisible à la place du texte miniature */
+.ec-insp-far{display:none}
+.ec-far .ec-stage>.ec-inspector>.ec-preview,.ec-stage.ec-far>.ec-inspector>.ec-preview{display:none}
+.ec-stage.ec-far>.ec-inspector>.ec-insp-far{display:grid;gap:calc(6px * var(--inv));padding:calc(16px * var(--inv));font-size:calc(12px * var(--inv));color:var(--muted)}
+.ec-stage.ec-far>.ec-inspector>.ec-insp-far b{font-size:calc(15px * var(--inv));color:var(--ink);font-weight:600}
+.ec-stage.ec-far>.ec-inspector>.ec-insp-far em{font-style:normal;color:#5956d6;font-weight:600}
+.ec-stage.ec-far>.ec-inspector>.ec-insp-far .ec-button{justify-self:start;margin-top:calc(6px * var(--inv));font-size:calc(12px * var(--inv));padding:calc(5px * var(--inv)) calc(12px * var(--inv));border-radius:calc(8px * var(--inv));height:auto;min-height:0}
+.ec-stage>.ec-inspector.ec-is-editing .ec-preview-actions{flex-direction:row;align-items:center;justify-content:flex-end;gap:8px}
+.ec-stage>.ec-inspector.ec-is-editing .ec-preview-actions .ec-button{width:auto}
+.ec-far-close{position:absolute;top:calc(8px * var(--inv));right:calc(8px * var(--inv));width:calc(28px * var(--inv));height:calc(28px * var(--inv));display:grid;place-items:center;border:0;border-radius:calc(8px * var(--inv));background:transparent;color:var(--muted);cursor:pointer}
+.ec-far-close:hover{background:var(--active)}
+.ec-far-close svg{width:calc(14px * var(--inv));height:calc(14px * var(--inv))}
+.ec-stage.ec-far>.ec-inspector>.ec-insp-far{position:relative;padding-right:calc(40px * var(--inv))}

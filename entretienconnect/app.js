@@ -1,8 +1,8 @@
 // EntretienConnect (web) · grande surface de travail : Élèves · Calendrier · Messages · Envoi.
-import * as M from './model.mjs?v=E4.6';
-import * as Auth from './auth.mjs?v=E4.6';
+import * as M from './model.mjs?v=E5.0';
+import * as Auth from './auth.mjs?v=E5.0';
 
-export const APP_VERSION = 'E4.6';
+export const APP_VERSION = 'E5.0';
 const root = document.getElementById('ec-app');
 const $ = (s, el = root) => el.querySelector(s);
 const $$ = (s, el = root) => [...el.querySelectorAll(s)];
@@ -138,6 +138,7 @@ const icon = name => ({
   import: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5v9M6.5 9 10 12.5 13.5 9M4 13.5v3h12v-3"/></svg>',
   sort: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13M3.5 10h9M3.5 14.5h5"/></svg>',
   close: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5.5 5.5 9 9M14.5 5.5l-9 9"/></svg>',
+  back: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11.5 5.5 7 10l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   magic: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 16 8.5-8.5M11 4.5v2M15.5 8.5h-2M14.5 5.5l-1.3 1.3M8 3.5l.5 1.5M16.5 12l-1.5-.5"/></svg>',
   copy: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="9.5" height="9.5" rx="2"/><path d="M13 7V5a1.5 1.5 0 0 0-1.5-1.5h-6A1.5 1.5 0 0 0 4 5v6a1.5 1.5 0 0 0 1.5 1.5H7"/></svg>',
   send: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10 16.5 4l-4.5 12.5-2.5-5z"/><path d="m9.5 11.5 7-7.5"/></svg>',
@@ -680,7 +681,7 @@ function renderSend() {
   else if (DIRECT && !ui.seenPreview) notes.push('<p class="ec-hint-line">Touchez une case pour l’aperçu. Les e-mails partent de votre boîte education.lu, avec la mise en forme et le logo. Un rappel attend dans votre « Boîte d’envoi » jusqu’au moment affiché ; pour l’annuler, supprimez-le là.</p>');
   else if (!ui.seenPreview) notes.push(`<p class="ec-hint-line">Touchez une case pour l’aperçu : vous pouvez modifier le message pour cet élève ou l’ouvrir dans ${S.settings.mailClient === 'outlook' ? 'Outlook' : 'votre messagerie'}.</p>`);
   if (DEMO || ui.seenPreview) notes.push(`<p class="ec-hint-line ec-hint-eye">${icon('eye')}Chaque message s’ouvre d’un clic sur son état : aperçu, puis « Modifier » pour cet élève seulement.</p>`);
-  if (DEMO && lists.email.length && !demoPreviewed.has('all')) { demoPreviewed.add('all'); expanded.clear(); expanded.add(lists.email[0].id); setTimeout(() => { if (expanded.size) besideInspector(); }, 60); }
+  if (DEMO && lists.email.length && !demoPreviewed.has('all')) { demoPreviewed.add('all'); expanded.clear(); expanded.add(lists.email[0].id); }
   const byStudent = new Map();
   for (const [c] of CHANNELS) for (const e of lists[c]) { if (!byStudent.has(e.student.id)) byStudent.set(e.student.id, {student: e.student, appointment: e.appointment, contacts: new Map(), eb: null}); const g = byStudent.get(e.student.id); if (c === 'eb') g.eb = e; else { const key = e.id.split(':')[3]; if (!g.contacts.has(key)) g.contacts.set(key, {}); g.contacts.get(key)[c] = e; } }
   const groups = S.students.map(st => byStudent.get(st.id)).filter(Boolean);
@@ -704,7 +705,7 @@ function renderSend() {
     const second = [!DIRECT && c !== 'eb' ? `<button type="button" class="ec-button" data-copy>${icon('copy')}Copier</button>` : '', `<button type="button" class="ec-button" data-edit-override>${icon('pencil')}Modifier</button>`, msg.overridden ? '<button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : ''].join('');
     const mark = !DIRECT || c === 'eb' || sent ? `<button type="button" class="ec-link ec-mark" data-toggle-sent>${icon('check')}${sent ? 'Marquer comme non envoyé' : c === 'eb' ? 'Marquer comme copié' : 'Marquer comme envoyé'}</button>` : '';
     const fail = sendErrors.has(e.id) && !sent ? `<p class="ec-fail-reason">${icon('close')}${esc(sendErrors.get(e.id))}</p>` : '';
-    return `<div class="ec-preview" data-preview-of="${esc(e.id)}"><div class="ec-preview-meta"><strong class="ec-preview-who">${esc(e.student.name)}</strong><span class="ec-preview-to">${esc(e.recipients.join(', ') || 'sans adresse')}</span><span class="ec-preview-kind">${kindLabel} · ${esc(M.LANGUAGE_LABELS[e.language] || M.LANGUAGE_SHORT[e.language])} · ${esc(e.contactLabel)}${msg.overridden ? ' · <em>modifié pour cet élève</em>' : ''}</span><button type="button" class="ec-icon-button" data-inspector-close title="Fermer (Échap)">${icon('close')}</button></div><h3 class="ec-preview-title">${esc(msg.subject)}</h3><div class="ec-preview-body">${msg.html}</div>${fail}<div class="ec-preview-actions">${out}<div class="ec-preview-second">${second}</div>${mark ? `<div class="ec-preview-mark">${mark}</div>` : ''}</div></div>`;
+    return `<div class="ec-preview" data-preview-of="${esc(e.id)}"><div class="ec-preview-meta"><strong class="ec-preview-who">${esc(e.student.name)}</strong><span class="ec-preview-to">${esc(e.recipients.join(', ') || 'sans adresse')}</span><span class="ec-preview-kind">${kindLabel} · ${esc(M.LANGUAGE_LABELS[e.language] || M.LANGUAGE_SHORT[e.language])} · ${esc(e.contactLabel)}${msg.overridden ? ' · <em>modifié pour cet élève</em>' : ''}</span><button type="button" class="ec-to-cell" data-to-cell>${icon('back')}Retour à la ligne</button><button type="button" class="ec-icon-button" data-inspector-close title="Fermer (Échap)">${icon('close')}</button></div><h3 class="ec-preview-title">${esc(msg.subject)}</h3><div class="ec-preview-body">${msg.html}</div>${fail}<div class="ec-preview-actions">${out}<div class="ec-preview-second">${second}</div>${mark ? `<div class="ec-preview-mark">${mark}</div>` : ''}</div></div>${farCard(e)}`;
   };
   inspectorBuild = preview;
   const body = groups.map(g => {
@@ -742,15 +743,13 @@ function renderSend() {
   const actions = DIRECT ? '' : `<label class="ec-inline">Messagerie <select data-mail-client><option value="outlook"${S.settings.mailClient !== 'mailto' ? ' selected' : ''}>Outlook sur le web</option><option value="mailto"${S.settings.mailClient === 'mailto' ? ' selected' : ''}>Application de messagerie</option></select></label>`;
   const sub = CHANNELS.map(([c, label]) => { const [d, t] = count(c); return `${label} ${d}/${t}`; }).join(' · ');
   panes.send.innerHTML = paneHead('send', 'Envoi', null, 'Chaque message, contact par contact.', actions) + (DIRECT ? accountCard() : '') + stats + notes.join('') + table;
-  panes.send.classList.toggle('ec-send-compact', expanded.size > 0);
   renderInspector();
 }
 panes.messages.addEventListener('toggle', e => { if (e.target.matches?.('.ec-signature')) { ui.sigOpen = e.target.open; saveUi(); } }, true);
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !insp.hidden && !document.querySelector('dialog[open]')) { closeInspector(); } });
-// Aperçu à droite, hors du zoom : la liste ne bouge pas quand on ouvre un message.
-const insp = $('[data-inspector]'), sheetBack = $('[data-sheet-backdrop]');
-sheetBack.addEventListener('click', () => { if (!editing) closeInspector(); });
-addEventListener('resize', () => { if (!insp.hidden) renderInspector(); });
+// Aperçu = une carte de la surface, à droite de l’Envoi, au même zoom que tout le reste.
+// Règle : ouvrir, changer de message, modifier ou fermer ne change jamais le zoom.
+const insp = $('[data-inspector]'), linkLine = $('[data-link-line]');
+const card = {placed: false, x: 0, y: 0, reveal: false, dirty: false, pending: null, backZoom: null};
 let inspectorBuild = null;
 // Vue lointaine : un résumé lisible par carte, à la place des détails.
 function farSummary(name) {
@@ -784,29 +783,109 @@ function renderFar() {
 renderStudents = farAfter(renderStudents); renderCalendar = farAfter(renderCalendar); renderMessages = farAfter(renderMessages); renderSend = farAfter(renderSend);
 function renderInspector() {
   const id = [...expanded][0], e = id && entryById(id);
-  if (!e || !inspectorBuild) { insp.hidden = true; insp.innerHTML = ''; sheetBack.hidden = true; return; }
-  const scroll = insp.querySelector('.ec-preview-body')?.scrollTop || 0, sheet = sheetMode();
-  insp.innerHTML = inspectorBuild(e); insp.hidden = false; insp.classList.toggle('ec-inspector-sheet', sheet); sheetBack.hidden = !sheet;
-  insp.style.width = sheet ? '' : inspectorWidth() + 'px';
+  if (!e || !inspectorBuild) { insp.hidden = true; insp.innerHTML = ''; linkLine.setAttribute('hidden', ''); card.placed = false; card.dirty = false; card.pending = null; applyZoom(); return; }
+  const scroll = insp.querySelector('.ec-preview-body')?.scrollTop || 0;
+  insp.innerHTML = inspectorBuild(e); insp.hidden = false;
+  insp.classList.toggle('ec-is-editing', editing === e.id);
+  if (editing !== e.id) card.dirty = false;
+  if (!card.placed) placeCard();
+  insp.style.left = card.x + 'px'; insp.style.top = card.y + 'px';
   const body = insp.querySelector('.ec-preview-body'); if (body && editing !== e.id) body.scrollTop = scroll;
+  applyZoom();
+  if (card.reveal) { card.reveal = false; revealCard(); }
 }
-// Le tableau se range à gauche de l’aperçu pour rester entièrement visible.
-// Fenêtre étroite : le tableau ne tiendrait qu’en tout petit à côté de l’aperçu.
-// L’aperçu devient alors une feuille par-dessus le tableau, qui garde sa taille.
-const SHEET_MIN_ZOOM = .85;
-function sheetMode() {
-  const v = vp.getBoundingClientRect(), r = paneRect('send');
-  return !r || (v.width - inspectorWidth() - 48 - 32) / r.w < SHEET_MIN_ZOOM;
+// Stage coordinates of an element (the stage is only translated and scaled).
+function stageBox(el) {
+  const s = stage.getBoundingClientRect(), r = el.getBoundingClientRect(), z = view.zoom;
+  return {x: (r.left - s.left) / z, y: (r.top - s.top) / z, w: r.width / z, h: r.height / z};
 }
-function besideInspector() {
-  if (sheetMode()) return;
-  const v = vp.getBoundingClientRect(), r = paneRect('send'), free = v.width - inspectorWidth() - 48;
-  const z = Math.min(1, (free - 32) / r.w), x = r.x - 24 / z;
-  const y0 = (vp.scrollTop - view.oy) / view.zoom;
-  camera(z, x, Math.max(r.y - 24 / z, y0));
+function selectedCell() { return panes.send.querySelector('.ec-status[aria-expanded="true"]'); }
+// First opening: next to the Envoi card, at the height of the chosen line. Then it stays put.
+function placeCard() {
+  const r = paneRect('send'), cell = selectedCell(), b = cell && cell.offsetParent ? stageBox(cell) : null;
+  card.x = r.x + r.w + 32;
+  card.y = Math.max(r.y, b ? b.y + b.h / 2 - 64 : r.y);
+  card.placed = true;
 }
-function inspectorWidth() { const w = vp.getBoundingClientRect().width; return Math.max(360, Math.min(480, w * .36)); }
-function closeInspector() { if (!expanded.size && !editing) return; expanded.clear(); editing = null; renderSend(); }
+// Fine line from the Envoi card’s edge (at the chosen line) to the card.
+function syncCard() {
+  if (insp.hidden) { linkLine.setAttribute('hidden', ''); return; }
+  const far = stage.classList.contains('ec-far');
+  const z = $('[data-comfort]', insp);
+  if (z) {
+    const low = view.zoom < .9, back = card.backZoom && !low;
+    z.hidden = far || (!low && !back);
+    if (!z.hidden) z.innerHTML = low ? `<span>Zoom : ${Math.round(view.zoom * 100)} %</span><button type="button" class="ec-link" data-read-zoom>Zoom à 100 %</button>`
+      : `<span>Zoom : 100 %</span><button type="button" class="ec-link" data-back-zoom>Revenir à ${Math.round(card.backZoom * 100)} %</button>`;
+  }
+  const cell = selectedCell();
+  if (far || !cell || !cell.offsetParent) { linkLine.setAttribute('hidden', ''); return; }
+  const r = paneRect('send'), b = stageBox(cell), sx = r.x + r.w, sy = b.y + b.h / 2;
+  const top = card.y + 28, bottom = card.y + Math.max(56, insp.offsetHeight - 28), cy = Math.min(bottom, Math.max(top, sy));
+  const mid = sx + Math.min(16, (card.x - sx) / 2), rad = Math.min(6, Math.abs(cy - sy) / 2);
+  const d = Math.abs(cy - sy) < 1 ? `M${sx} ${sy}H${card.x}` : `M${sx} ${sy}H${mid - rad}Q${mid} ${sy} ${mid} ${sy + Math.sign(cy - sy) * rad}V${cy - Math.sign(cy - sy) * rad}Q${mid} ${cy} ${mid + rad} ${cy}H${card.x}`;
+  linkLine.querySelector('path').setAttribute('d', d);
+  const c = linkLine.querySelector('circle'); c.setAttribute('cx', sx); c.setAttribute('cy', sy); c.setAttribute('r', (2 / view.zoom).toFixed(2));
+  linkLine.removeAttribute('hidden');
+}
+// Minimal pan, never a zoom change: bring the card (or the chosen cell) just into view.
+// Bottom safe area keeps the zoom control off the card.
+function revealBox(x, y, w, h) {
+  const v = vp.getBoundingClientRect(), z = view.zoom, m = 24 / z, mb = 76 / z;
+  const vx = (vp.scrollLeft - view.ox) / z, vy = (vp.scrollTop - view.oy) / z, vw = v.width / z, vh = v.height / z;
+  let nx = vx, ny = vy;
+  if (w + 2 * m > vw || x - m < vx) nx = x - m; else if (x + w + m > vx + vw) nx = x + w + m - vw;
+  if (h + m + mb > vh || y - m < vy) ny = y - m; else if (y + h + mb > vy + vh) ny = y + h + mb - vh;
+  if (Math.abs(nx - vx) > .5 || Math.abs(ny - vy) > .5) camera(z, nx, ny);
+}
+// Card and chosen cell together when both fit; otherwise the card, and only the card’s head vertically.
+function revealCard() {
+  if (insp.hidden) return;
+  const cell = selectedCell(), w = insp.offsetWidth, h = insp.offsetHeight;
+  const v = vp.getBoundingClientRect(), z = view.zoom;
+  if (cell && cell.offsetParent) {
+    const b = stageBox(cell), x1 = card.x + w, p = paneRect('send'), x0 = x1 - p.x + 48 / z <= v.width / z ? p.x : b.x;
+    if (x1 - x0 + 48 / z <= v.width / z) { const y0 = Math.min(b.y, card.y), y1 = Math.max(b.y + b.h, card.y + Math.min(h, v.height / z - 100 / z)); return revealBox(x0, y0, x1 - x0, y1 - y0); }
+  }
+  revealBox(card.x, card.y, w, Math.min(h, v.height / z - 100 / z));
+}
+function revealCell() { const c = selectedCell(); if (c && c.offsetParent) { const b = stageBox(c); revealBox(Math.max(paneRect('send').x, b.x - 420), b.y, b.w + 420, b.h); } }
+function closeInspector() { if (!expanded.size && !editing) return; if (guardEdit({close: true})) return; const cell = selectedCell(); expanded.clear(); editing = null; renderSend(); restoreCellFocus(cell); }
+function restoreCellFocus(cell) { const id = cell?.closest('[data-entry]')?.dataset.entry; const el = id && panes.send.querySelector(`[data-entry="${CSS.escape(id)}"] .ec-status`); el?.focus({preventScroll: true}); }
+// Unsaved changes: no dialog, a quiet line inside the editor.
+function guardEdit(pending) {
+  if (!editing || !card.dirty) return false;
+  card.pending = pending;
+  const host = $('.ec-preview-editing', insp); if (!host) return false;
+  host.querySelector('.ec-unsaved-edit')?.remove();
+  host.insertAdjacentHTML('afterbegin', `<div class="ec-unsaved-edit" role="alert"><strong>Modifications non enregistrées</strong><span>Enregistrer avant ${pending.close ? 'de fermer' : 'd’ouvrir un autre message'} ?</span><div><button type="button" class="ec-button ec-primary ec-small" data-unsaved-save>Enregistrer et continuer</button><button type="button" class="ec-button ec-small" data-unsaved-drop>Ignorer</button><button type="button" class="ec-button ec-small ec-quiet" data-unsaved-stay>Rester</button></div></div>`);
+  return true;
+}
+function runPending() {
+  const p = card.pending; card.pending = null; card.dirty = false; if (!p) return;
+  if (p.close) { const cell = selectedCell(); expanded.clear(); editing = null; renderSend(); restoreCellFocus(cell); }
+  else openEntry(p.id);
+}
+// Open (or switch) the message of one cell: new content, same card position, no camera move once open.
+function openEntry(id, {toggle = false} = {}) {
+  if (guardEdit({id})) return;
+  const was = expanded.has(id), first = insp.hidden;
+  editing = null; expanded.clear();
+  if (toggle && was) { renderSend(); return; }
+  expanded.add(id); if (!ui.seenPreview) { ui.seenPreview = true; saveUi(); }
+  card.reveal = first; renderSend();
+  panes.send.querySelector('.ec-status[aria-expanded="true"]')?.focus({preventScroll: true});
+}
+// Far view (< 55 %): a readable summary instead of tiny text.
+function farCard(e) {
+  const c = e.channel, sent = M.isSent(S, e), kind = c === 'email' ? 'Confirmation' : c === 'reminder' ? 'Rappel' : 'e-Bichelchen';
+  const due = c === 'reminder' ? M.reminderDueAt(e.appointment, S.settings) : null;
+  const when = d => `${M.formatDateShort(M.isoDate(d)).replace(/^\S+ /, '')} · ${M.formatTime(d.getHours() * 60 + d.getMinutes())}`;
+  const state = editing === e.id ? 'Modification en cours' : sent ? (c === 'eb' ? 'Copié' : c === 'reminder' && DIRECT ? 'Programmé' : 'Envoyé') : due ? `Prévu le ${when(due)}` : c === 'eb' ? 'À copier' : 'À envoyer';
+  return `<div class="ec-insp-far"><button type="button" class="ec-far-close" data-inspector-close aria-label="Fermer">${icon('close')}</button><b>${esc(e.student.name)}</b><span>${kind} · ${M.LANGUAGE_SHORT[e.language]}</span><span>Rendez-vous : ${esc(M.formatDateShort(e.appointment.date).replace(/^\S+ /, ''))} · ${M.formatTime(e.appointment.startMinutes)}</span><em>${state}</em><button type="button" class="ec-button ec-small" data-read-zoom>Lire à 100 %</button></div>`;
+}
+function readZoom() { card.backZoom = view.zoom < .9 ? view.zoom : card.backZoom; const v = vp.getBoundingClientRect(); camera(1, card.x - 24, card.y - 24); setTimeout(() => $('[data-rich-ov]', insp)?.focus({preventScroll: true}), 320); }
+function backZoom() { const z = card.backZoom; card.backZoom = null; if (!z) return; const v = vp.getBoundingClientRect(); camera(z, card.x - 24 / z, card.y - 24 / z); }
 function entryById(id) { for (const [c] of CHANNELS) { const e = M.sendEntries(S, c, new Date()).find(x => x.id === id); if (e) return e; } return null; }
 async function copyMessage(e) {
   const m = M.renderMessage(S, {kind: e.kind, student: e.student, appointment: e.appointment, language: e.language});
@@ -967,14 +1046,14 @@ function editorRow(e) {
   const kindLabel = e.channel === 'email' ? 'Confirmation' : e.channel === 'reminder' ? 'Rappel' : 'e-Bichelchen';
   const sig = e.kind === 'eb' ? '' : M.htmlFromOps(M.signatureOps(S, e.language), {wrap: false}).replace(/(<br>)+$/, '');
   const logo = e.kind !== 'eb' && S.settings.useLogo && S.settings.logoDataUrl ? `<br><img src="${esc(S.settings.logoDataUrl)}" alt="" style="max-height:60px;max-width:220px">` : '';
-  return `<div class="ec-preview ec-preview-editing" data-preview-of="${esc(e.id)}"><div class="ec-preview-meta"><strong>Modifier · ${kindLabel}</strong><span>${esc(e.student.name)} · ${esc(e.contactLabel)} · ${M.LANGUAGE_SHORT[e.language]} · seulement pour ce message</span><button type="button" class="ec-icon-button" data-inspector-close title="Fermer (Échap)">${icon('close')}</button></div>
+  return `<div class="ec-preview ec-preview-editing" data-preview-of="${esc(e.id)}"><div class="ec-preview-meta"><strong>Modifier · ${kindLabel}</strong><span>${esc(e.student.name)} · ${esc(e.contactLabel)} · ${M.LANGUAGE_SHORT[e.language]} · seulement pour ce message</span><div class="ec-comfort" data-comfort hidden></div><button type="button" class="ec-icon-button" data-inspector-close title="Fermer (Échap)">${icon('close')}</button></div>
 <label class="ec-preview-subject ec-subject-edit"><span>Objet</span><input data-ov-subject value="${esc(msg.subject)}"></label>
 <div class="ec-editor">${toolbar('override')}<div class="ec-rich ec-preview-body" contenteditable="true" data-rich-ov>${overrideHtml(e)}</div></div>
 ${sig ? `<div class="ec-sig-preview"><span>Signature, ajoutée automatiquement</span><div>${sig}${logo}</div></div>` : ''}
-<div class="ec-preview-actions">${msg.overridden ? '<button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : ''}<span class="ec-grow"></span><button type="button" class="ec-button" data-edit-cancel>Annuler</button><button type="button" class="ec-button ec-primary" data-edit-save>${icon('check')}Enregistrer</button></div></div>`;
+<div class="ec-preview-actions">${msg.overridden ? '<button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : ''}<span class="ec-grow"></span><button type="button" class="ec-button" data-edit-cancel>Annuler</button><button type="button" class="ec-button ec-primary" data-edit-save>${icon('check')}Enregistrer</button></div></div>${farCard(e)}`;
 }
 function startEdit(e) {
-  editing = e.id; expanded.clear(); expanded.add(e.id); renderSend();
+  editing = e.id; card.dirty = false; expanded.clear(); expanded.add(e.id); card.reveal = true; renderSend();
   const el = $('[data-rich-ov]', insp); if (!el) return;
   el.focus(); const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
 }
@@ -983,14 +1062,58 @@ function saveEdit(e) {
   if (!el) return;
   const key = M.overrideKey(e.channel, e.student.id, e.appointment.id, e.language);
   const delta = JSON.stringify(opsFromEditor(el));
-  editing = null;
+  editing = null; card.dirty = false;
   mutation(s => { s.messageOverrides[key] = {subject, deltaJson: delta}; }, `Message modifié pour ${e.student.name}.`) || renderSend();
 }
 const sendMouseDown = e => { if (e.target.closest('.ec-toolbar') && !e.target.closest('select')) e.preventDefault(); };
 panes.send.addEventListener('mousedown', sendMouseDown); insp.addEventListener('mousedown', sendMouseDown);
 async function sendToolbar(b) { const target = $('[data-rich-ov]', insp); if (target) await runToolbar(b, target); }
 insp.addEventListener('change', e => { const c = e.target.closest('.ec-toolbar [data-font], .ec-toolbar [data-size]'); if (c) sendToolbar(c); });
-insp.addEventListener('click', e => { if (e.target.closest('[data-inspector-close]')) { closeInspector(); return; } sendClick(e); });
+insp.addEventListener('click', e => {
+  if (e.target.closest('[data-inspector-close]')) { closeInspector(); return; }
+  if (e.target.closest('[data-read-zoom]')) { readZoom(); return; }
+  if (e.target.closest('[data-to-cell]')) { revealCell(); return; }
+  if (e.target.closest('[data-back-zoom]')) { backZoom(); return; }
+  if (e.target.closest('[data-unsaved-stay]')) { card.pending = null; e.target.closest('.ec-unsaved-edit').remove(); return; }
+  if (e.target.closest('[data-unsaved-drop]')) { editing = null; runPending(); return; }
+  if (e.target.closest('[data-unsaved-save]')) { const id = insp.querySelector('[data-preview-of]')?.dataset.previewOf, entry = id && entryById(id); if (entry) saveEdit(entry); runPending(); return; }
+  sendClick(e);
+});
+insp.addEventListener('input', e => { if (e.target.closest('[data-rich-ov],[data-ov-subject]')) card.dirty = true; });
+// Keyboard: arrows move between messages like in a spreadsheet; the card stays where it is.
+document.addEventListener('keydown', e => {
+  if (document.querySelector('dialog[open]')) return;
+  if (e.key === 'Escape' && !insp.hidden) { if (card.pending) { card.pending = null; $('.ec-unsaved-edit', insp)?.remove(); return; } closeInspector(); return; }
+  if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) || e.metaKey || e.ctrlKey || e.altKey) return;
+  const a = document.activeElement;
+  if (a && (a.isContentEditable || a.matches('input,textarea,select'))) return;
+  const from = a?.matches?.('.ec-status[data-preview]') && panes.send.contains(a) ? a : (!insp.hidden ? selectedCell() : null);
+  if (!from) return;
+  const next = neighbourCell(from, e.key); if (!next) return;
+  e.preventDefault();
+  const id = next.closest('[data-entry]').dataset.entry, b = stageBox(next);
+  if (!insp.hidden) openEntry(id); else next.focus({preventScroll: true});
+  revealBox(b.x, b.y, b.w, b.h);
+});
+function neighbourCell(from, key) {
+  const all = [...panes.send.querySelectorAll('.ec-status[data-preview]')], r = from.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  let best = null, bestD = Infinity;
+  for (const el of all) {
+    if (el === from) continue;
+    const q = el.getBoundingClientRect(), x = q.left + q.width / 2, y = q.top + q.height / 2;
+    const vert = key === 'ArrowUp' || key === 'ArrowDown';
+    const same = vert ? Math.abs(x - cx) < Math.max(r.width, q.width) / 2 + 8 : (q.top < r.bottom + 2 && q.bottom > r.top - 2) || Math.abs(y - cy) < 4;
+    const ahead = key === 'ArrowUp' ? y < cy - 2 : key === 'ArrowDown' ? y > cy + 2 : key === 'ArrowLeft' ? x < cx - 2 : x > cx + 2;
+    if (!same || !ahead) continue;
+    const d = vert ? Math.abs(y - cy) : Math.abs(x - cx) + Math.abs(y - cy) * .01;
+    if (d < bestD) { bestD = d; best = el; }
+  }
+  if (!best && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+    // e-Bichelchen spans the student’s rows: from there, go back to the nearest line.
+    for (const el of all) { if (el === from) continue; const q = el.getBoundingClientRect(), x = q.left + q.width / 2, y = q.top + q.height / 2; if ((key === 'ArrowLeft' ? x < cx - 2 : x > cx + 2) && q.top >= r.top - 80 && q.bottom <= r.bottom + 80) { const d = Math.abs(x - cx) + Math.abs(y - cy); if (d < bestD) { bestD = d; best = el; } } }
+  }
+  return best;
+}
 panes.send.addEventListener('click', e => sendClick(e));
 function sendClick(e) {
   const b = e.target.closest('button'); if (!b) return;
@@ -1002,12 +1125,12 @@ function sendClick(e) {
   const id = row?.dataset.entry || row?.dataset.previewOf; if (!id) return;
   const entry = entryById(id); if (!entry) return;
   if (b.hasAttribute('data-toggle-sent')) { const v = !M.isSent(S, entry); mutation(s => { const fresh = entryById(id); if (fresh) M.setSent(s, fresh, v); }); return; }
-  if (b.hasAttribute('data-preview')) { const was = expanded.has(id); editing = null; expanded.clear(); if (!was) { expanded.add(id); if (!ui.seenPreview) { ui.seenPreview = true; saveUi(); } } renderSend(); if (!was) besideInspector(); return; }
+  if (b.hasAttribute('data-preview')) { openEntry(id, {toggle: true}); return; }
   if (b.hasAttribute('data-copy')) { copyMessage(entry); return; }
   if (b.hasAttribute('data-fail-reason')) { notice(`${entry.recipients.join(', ')} : ${sendErrors.get(entry.id) || 'échec'}`); return; }
   if (b.hasAttribute('data-open-mail')) { openMail(entry); return; }
   if (b.hasAttribute('data-edit-override')) { startEdit(entry); return; }
-  if (b.hasAttribute('data-edit-cancel')) { editing = null; renderSend(); return; }
+  if (b.hasAttribute('data-edit-cancel')) { editing = null; card.dirty = false; renderSend(); return; }
   if (b.hasAttribute('data-edit-save')) { saveEdit(entry); return; }
   const bar = b.closest('[data-toolbar]');
   if (bar) { sendToolbar(b); return; }
@@ -1137,8 +1260,10 @@ function applyZoom() {
   const wasFar = stage.classList.contains('ec-far');
   stage.style.setProperty('--inv', (1 / z).toFixed(3)); stage.classList.toggle('ec-far', z < .55);
   if (z < .55 && (!wasFar || !stage.querySelector('.ec-far-summary'))) renderFar();
-  world.style.width = Math.ceil(stage.offsetWidth * z + 2 * view.ox) + 'px';
-  world.style.height = Math.ceil(stage.offsetHeight * z + 2 * view.oy) + 'px';
+  const cw = insp.hidden ? 0 : insp.offsetLeft + insp.offsetWidth + 48, ch = insp.hidden ? 0 : insp.offsetTop + insp.offsetHeight + 48;
+  world.style.width = Math.ceil(Math.max(stage.offsetWidth, cw) * z + 2 * view.ox) + 'px';
+  world.style.height = Math.ceil(Math.max(stage.offsetHeight, ch) * z + 2 * view.oy) + 'px';
+  if (typeof syncCard === 'function' && insp) syncCard();
   $('[data-zoom-label]').textContent = Math.round(z * 100) + ' %';
 }
 function zoomTo(value, anchor) {
@@ -1151,7 +1276,6 @@ function paneRect(name) { const p = panes[name]; return {x: p.offsetLeft, y: p.o
 function scrollToStage(x, y, smooth) { vp.scrollTo({left: Math.max(0, x * view.zoom + view.ox), top: Math.max(0, y * view.zoom + view.oy), behavior: smooth ? 'smooth' : 'auto'}); }
 function goTo(name) {
   closeMenus();
-  if (name !== 'send') closeInspector();
   const r = paneRect(name), v = vp.getBoundingClientRect(), m = 24;
   const z = Math.max(.5, Math.min(1, (v.width - 2 * m) / r.w));
   const x = r.x - Math.max(m / z, (v.width / z - r.w) / 2), y = r.y - m / z;
@@ -1174,7 +1298,6 @@ function camera(z, x, y, ms = 280) {
   camAnim = requestAnimationFrame(step);
 }
 function fitAll(smooth = true) {
-  closeInspector();
   const v = vp.getBoundingClientRect();
   const measure = () => { const b = ['students', 'calendar', 'messages', 'send'].map(paneRect); return {x0: Math.min(...b.map(r => r.x)), y0: Math.min(...b.map(r => r.y)), x1: Math.max(...b.map(r => r.x + r.w)), y1: Math.max(...b.map(r => r.y + r.h))}; };
   // Deux passes : en vue lointaine les titres grandissent, ce qui change la hauteur des cartes.
@@ -1207,6 +1330,7 @@ let pan = null;
 vp.addEventListener('pointerdown', e => {
   if (e.pointerType !== 'mouse' || e.button !== 0) return;
   if (e.target.closest('input,select,textarea,button,a,label,summary,[contenteditable],[data-appt],[data-chip],.ec-menu-panel,.ec-preview-body')) return;
+  cancelAnimationFrame(camAnim);
   pan = {x: e.clientX, y: e.clientY, l: vp.scrollLeft, t: vp.scrollTop, id: e.pointerId, moved: false};
 });
 document.addEventListener('pointermove', e => {
@@ -1218,6 +1342,7 @@ document.addEventListener('pointermove', e => {
 });
 document.addEventListener('pointerup', e => { if (pan && e.pointerId === pan.id) { if (pan.moved) suppressClick = Date.now(); pan = null; root.classList.remove('ec-panning'); } });
 vp.addEventListener('wheel', e => {
+  cancelAnimationFrame(camAnim);
   if (!e.ctrlKey && !e.metaKey) return;
   e.preventDefault();
   const r = vp.getBoundingClientRect();
