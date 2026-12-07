@@ -800,3 +800,5 @@ details.ec-signature[open]>summary{margin-bottom:10px}
 .ec-far-close:hover{background:var(--active)}
 .ec-far-close svg{width:calc(14px * var(--inv));height:calc(14px * var(--inv))}
 .ec-stage.ec-far>.ec-inspector>.ec-insp-far{position:relative;padding-right:calc(40px * var(--inv))}
+.ec-stage>.ec-inspector{transition:top .28s cubic-bezier(.22,1,.36,1)}
+@media (prefers-reduced-motion:reduce){.ec-stage>.ec-inspector{transition:none}}

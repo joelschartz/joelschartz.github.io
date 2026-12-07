@@ -1,8 +1,8 @@
 // EntretienConnect (web) · grande surface de travail : Élèves · Calendrier · Messages · Envoi.
-import * as M from './model.mjs?v=E5.0';
-import * as Auth from './auth.mjs?v=E5.0';
+import * as M from './model.mjs?v=E5.1';
+import * as Auth from './auth.mjs?v=E5.1';
 
-export const APP_VERSION = 'E5.0';
+export const APP_VERSION = 'E5.1';
 const root = document.getElementById('ec-app');
 const $ = (s, el = root) => el.querySelector(s);
 const $$ = (s, el = root) => [...el.querySelectorAll(s)];
@@ -788,7 +788,7 @@ function renderInspector() {
   insp.innerHTML = inspectorBuild(e); insp.hidden = false;
   insp.classList.toggle('ec-is-editing', editing === e.id);
   if (editing !== e.id) card.dirty = false;
-  if (!card.placed) placeCard();
+  if (!card.placed) placeCard(); else followRow();
   insp.style.left = card.x + 'px'; insp.style.top = card.y + 'px';
   const body = insp.querySelector('.ec-preview-body'); if (body && editing !== e.id) body.scrollTop = scroll;
   applyZoom();
@@ -806,6 +806,15 @@ function placeCard() {
   card.x = r.x + r.w + 32;
   card.y = Math.max(r.y, b ? b.y + b.h / 2 - 64 : r.y);
   card.placed = true;
+}
+// The card stays put while the chosen line is beside it; a line far above or below brings it along.
+function followRow() {
+  const cell = selectedCell(); if (!cell || !cell.offsetParent) return;
+  const b = stageBox(cell), sy = b.y + b.h / 2, h = insp.offsetHeight || 400;
+  if (sy >= card.y + 28 && sy <= card.y + Math.min(h, 320)) return;
+  const r = paneRect('send');
+  card.y = Math.max(r.y, sy - 64);
+  card.reveal = true;
 }
 // Fine line from the Envoi card’s edge (at the chosen line) to the card.
 function syncCard() {
@@ -867,14 +876,14 @@ function runPending() {
   else openEntry(p.id);
 }
 // Open (or switch) the message of one cell: new content, same card position, no camera move once open.
-function openEntry(id, {toggle = false} = {}) {
+function openEntry(id, {toggle = false, focus = false} = {}) {
   if (guardEdit({id})) return;
   const was = expanded.has(id), first = insp.hidden;
   editing = null; expanded.clear();
   if (toggle && was) { renderSend(); return; }
   expanded.add(id); if (!ui.seenPreview) { ui.seenPreview = true; saveUi(); }
   card.reveal = first; renderSend();
-  panes.send.querySelector('.ec-status[aria-expanded="true"]')?.focus({preventScroll: true});
+  if (focus) panes.send.querySelector('.ec-status[aria-expanded="true"]')?.focus({preventScroll: true});
 }
 // Far view (< 55 %): a readable summary instead of tiny text.
 function farCard(e) {
@@ -1092,7 +1101,7 @@ document.addEventListener('keydown', e => {
   const next = neighbourCell(from, e.key); if (!next) return;
   e.preventDefault();
   const id = next.closest('[data-entry]').dataset.entry, b = stageBox(next);
-  if (!insp.hidden) openEntry(id); else next.focus({preventScroll: true});
+  if (!insp.hidden) openEntry(id, {focus: true}); else next.focus({preventScroll: true});
   revealBox(b.x, b.y, b.w, b.h);
 });
 function neighbourCell(from, key) {
