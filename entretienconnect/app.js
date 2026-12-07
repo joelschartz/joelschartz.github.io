@@ -1,8 +1,8 @@
 // EntretienConnect (web) · grande surface de travail : Élèves · Calendrier · Messages · Envoi.
-import * as M from './model.mjs?v=E6.1';
-import * as Auth from './auth.mjs?v=E6.1';
+import * as M from './model.mjs?v=E6.2';
+import * as Auth from './auth.mjs?v=E6.2';
 
-export const APP_VERSION = 'E6.1';
+export const APP_VERSION = 'E6.2';
 const root = document.getElementById('ec-app');
 const $ = (s, el = root) => el.querySelector(s);
 const $$ = (s, el = root) => [...el.querySelectorAll(s)];
@@ -682,7 +682,9 @@ function renderSend() {
   if (DEMO) notes.push('<p class="ec-note"><strong>Démonstration</strong> · La connexion et l’envoi sont simulés : aucun e-mail ne part, la classe est fictive.</p>');
   else if (DIRECT && !ui.seenPreview) notes.push('<p class="ec-hint-line">Touchez une case pour l’aperçu. Les e-mails partent de votre boîte education.lu, avec la mise en forme et le logo. Un rappel attend dans votre « Boîte d’envoi » jusqu’au moment affiché ; pour l’annuler, supprimez-le là.</p>');
   else if (!ui.seenPreview) notes.push(`<p class="ec-hint-line">Touchez une case pour l’aperçu : vous pouvez modifier le message pour cet élève ou l’ouvrir dans ${S.settings.mailClient === 'outlook' ? 'Outlook' : 'votre messagerie'}.</p>`);
-  if (DEMO || ui.seenPreview) notes.push(`<p class="ec-hint-line ec-hint-eye">${icon('chev')}<span>Un clic sur l’état d’un message le déplie juste en dessous ; plusieurs peuvent rester ouverts.</span>${expanded.size > 1 ? `<button type="button" class="ec-link" data-close-all>Tout refermer (${expanded.size})</button>` : ''}</p>`);
+  if (sendFilter && !CHANNELS.some(([c]) => c === sendFilter)) sendFilter = null;
+  const filterLabel = {email: 'les confirmations', reminder: 'les rappels', eb: 'les textes e-Bichelchen'}[sendFilter];
+  if (DEMO || ui.seenPreview || sendFilter) notes.push(`<p class="ec-hint-line ec-hint-eye">${icon('chev')}<span>${sendFilter ? `Seulement ${filterLabel}.` : 'Un clic sur l’état d’un message le déplie juste en dessous ; plusieurs peuvent rester ouverts.'}</span>${expanded.size > 1 ? `<button type="button" class="ec-link" data-close-all>Tout refermer (${expanded.size})</button>` : ''}${sendFilter ? '<button type="button" class="ec-link ec-filter-off" data-filter-off>Tout afficher</button>' : ''}</p>`);
   if (DEMO && lists.email.length && !demoPreviewed.has('all')) { demoPreviewed.add('all'); expanded.clear(); expanded.add(lists.email[0].id); }
   const byStudent = new Map();
   for (const [c] of CHANNELS) for (const e of lists[c]) { if (!byStudent.has(e.student.id)) byStudent.set(e.student.id, {student: e.student, appointment: e.appointment, contacts: new Map(), eb: null}); const g = byStudent.get(e.student.id); if (c === 'eb') g.eb = e; else { const key = e.id.split(':')[3]; if (!g.contacts.has(key)) g.contacts.set(key, {}); g.contacts.get(key)[c] = e; } }
@@ -693,43 +695,50 @@ function renderSend() {
     if (!e) return '<td class="ec-cell ec-cell-none">—</td>';
     const sent = M.isSent(S, e), open = expanded.has(e.id), failed = !sent && sendErrors.has(e.id);
     const due = c === 'reminder' ? M.reminderDueAt(e.appointment, S.settings) : null, late = !sent && due && due < now;
-    const bad = c !== 'eb' && !e.recipients.every(M.validEmail);
+    const bad = c !== 'eb' && !e.recipients.every(M.validEmail), stale = staleOverride(e);
     const label = sent ? `${icon('check')}${c === 'reminder' && DIRECT ? 'programmé' : c === 'eb' ? 'copié' : 'envoyé'}` : failed ? `${icon('close')}échec` : bad ? 'adresse ?' : due ? `${icon('clock')}${late ? 'dépassé' : esc(M.formatDateShort(M.isoDate(due)).replace(/^\S+ /, '') + ' · ' + M.formatTime(due.getHours() * 60 + due.getMinutes()))}` : c === 'eb' ? 'à copier' : 'à envoyer';
     const pick = DIRECT && c !== 'eb' && !bad && !sent ? `<label class="ec-pick" title="Inclure dans l’envoi"><input type="checkbox" data-demo-pick${demoPicked(e, sent) ? ' checked' : ''}${demoBusy ? ' disabled' : ''}></label>` : '';
-    return `<td class="ec-cell${sent ? ' ec-is-sent' : ''}${failed || bad ? ' ec-send-failed' : ''}${late ? ' ec-cell-late' : ''}" data-entry="${esc(e.id)}"${c === 'eb' ? ` rowspan="ROWS"` : ''}><div class="ec-cell-in">${pick}<button type="button" class="ec-status" data-preview aria-expanded="${open}" title="${open ? 'Replier ce message' : 'Déplier ce message : aperçu et modification'}">${label}${S.messageOverrides[M.overrideKey(e.channel, e.student.id, e.appointment.id, e.language)] ? `<span class="ec-status-own" title="Modifié pour cet élève">${icon('pencil')}</span>` : ''}<span class="ec-status-chev">${icon('chev')}</span></button></div></td>`;
+    return `<td class="ec-cell${sent ? ' ec-is-sent' : ''}${failed || bad ? ' ec-send-failed' : ''}${late ? ' ec-cell-late' : ''}" data-entry="${esc(e.id)}"${c === 'eb' ? ` rowspan="ROWS"` : ''}><div class="ec-cell-in">${pick}<button type="button" class="ec-status" data-preview aria-expanded="${open}" title="${open ? 'Replier ce message' : 'Déplier ce message : aperçu et modification'}">${label}${stale ? `<span class="ec-status-stale" title="Le rendez-vous a changé depuis la modification">!</span>` : S.messageOverrides[M.overrideKey(e.channel, e.student.id, e.appointment.id, e.language)] ? `<span class="ec-status-own" title="Modifié pour cet élève">${icon('pencil')}</span>` : ''}<span class="ec-status-chev">${icon('chev')}</span></button></div></td>`;
   };
   const preview = (e, grouped = false) => {
     if (editingIds.has(e.id)) return editorRow(e, grouped);
     const msg = M.renderMessage(S, {kind: e.kind, student: e.student, appointment: e.appointment, language: e.language});
     const sent = M.isSent(S, e), c = e.channel, kindLabel = c === 'email' ? 'Confirmation' : c === 'reminder' ? 'Rappel' : 'e-Bichelchen';
     const out = !DIRECT && c !== 'eb' ? `<button type="button" class="ec-button ec-primary" data-open-mail${e.recipients.every(M.validEmail) ? '' : ' disabled title="Adresse e-mail invalide"'}>${icon('send')}${S.settings.mailClient === 'outlook' ? 'Ouvrir dans Outlook' : 'Ouvrir dans la messagerie'}</button>`
-      : c === 'eb' ? `<button type="button" class="ec-button ec-primary" data-copy>${icon('copy')}Copier le texte</button>` : '';
-    const second = [!DIRECT && c !== 'eb' ? `<button type="button" class="ec-button" data-copy>${icon('copy')}Copier</button>` : '', `<button type="button" class="ec-button" data-edit-override>${icon('pencil')}Modifier</button>`, msg.overridden ? '<button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : ''].join('');
+      : c === 'eb' ? `<button type="button" class="ec-button ec-primary" data-copy-next>${icon('copy')}Copier et suivant</button><button type="button" class="ec-button" data-copy>Copier</button>` : '';
+    const second = [!DIRECT && c !== 'eb' ? `<button type="button" class="ec-button" data-copy>${icon('copy')}Copier</button>` : '', `<button type="button" class="ec-button" data-edit-override>${icon('pencil')}Modifier</button>`, msg.overridden ? '<button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : `<button type="button" class="ec-button ec-quiet" data-jump="template" data-kind="${e.kind}" data-lang="${e.language}">Voir le modèle</button>`].join('');
+    const stale = staleOverride(e);
+    const staleNote = stale ? `<div class="ec-stale-note" role="status"><strong>Le rendez-vous a changé</strong><span>Vous aviez modifié ce message pour le ${esc(stampLabel(stale))}. Il est maintenant prévu le ${esc(M.formatDateShort(e.appointment.date))} · ${M.formatTime(e.appointment.startMinutes)} : vérifiez le texte.</span><div><button type="button" class="ec-button ec-small" data-edit-override>${icon('pencil')}Modifier</button><button type="button" class="ec-button ec-small ec-quiet" data-reset-override>Revenir au modèle</button><button type="button" class="ec-link" data-ack-override>Le texte est correct</button></div></div>` : '';
     const mark = !DIRECT || c === 'eb' || sent ? `<button type="button" class="ec-link ec-mark" data-toggle-sent>${icon('check')}${sent ? 'Marquer comme non envoyé' : c === 'eb' ? 'Marquer comme copié' : 'Marquer comme envoyé'}</button>` : '';
     const fail = sendErrors.has(e.id) && !sent ? `<p class="ec-fail-reason">${icon('close')}${esc(sendErrors.get(e.id))}</p>` : '';
     const lang = esc(M.LANGUAGE_LABELS[e.language] || M.LANGUAGE_SHORT[e.language]);
     const meta = grouped ? (c === 'eb' ? lang : `${lang} · ${esc(e.contactLabel)}`) : c === 'eb' ? `${kindLabel} · ${lang}` : `${kindLabel} · ${lang} · ${esc(e.contactLabel)}`;
     const to = c === 'eb' ? '' : `<span class="ec-detail-to">${esc(e.recipients.join(', ') || 'sans adresse')}</span>`;
-    return `<div class="ec-detail" data-preview-of="${esc(e.id)}"><div class="ec-detail-head"><div class="ec-detail-what"><strong>${grouped ? kindLabel : esc(e.student.name)}</strong><span>${meta}${msg.overridden ? ' · <em>modifié pour cet élève</em>' : ''}</span>${to}</div><button type="button" class="ec-icon-button" data-detail-close title="Refermer">${icon('close')}</button></div><h3 class="ec-detail-subject">${esc(msg.subject)}</h3><div class="ec-detail-body ec-preview-body">${msg.html}</div>${fail}<div class="ec-detail-actions">${out}${second}<span class="ec-grow"></span>${mark}</div></div>`;
+    return `<div class="ec-detail" data-preview-of="${esc(e.id)}"><div class="ec-detail-head"><div class="ec-detail-what"><strong>${grouped ? kindLabel : esc(e.student.name)}</strong><span>${meta}${msg.overridden ? ' · <em>modifié pour cet élève</em>' : ''}</span>${to}</div><button type="button" class="ec-icon-button" data-detail-close title="Refermer">${icon('close')}</button></div>${staleNote}<h3 class="ec-detail-subject">${esc(msg.subject)}</h3><div class="ec-detail-body ec-preview-body">${msg.html}</div>${fail}<div class="ec-detail-actions">${out}${second}<span class="ec-grow"></span>${mark}</div></div>`;
   };
+  // Visible message columns: all of them, or only the one chosen in the progress strip.
+  const show = c => !sendFilter || sendFilter === c;
+  const ebOnly = sendFilter === 'eb';
+  const visCols = 2 + (ebOnly ? 0 : 1) + ['email', 'reminder'].filter(show).length + (hasEb && show('eb') ? 1 : 0);
   const body = groups.map(g => {
     const contacts = [...g.contacts.values()];
-    const n = Math.max(1, contacts.length);
-    const rows = [];
+    const n = ebOnly ? 1 : Math.max(1, contacts.length);
+    const rows = [], sid = esc(g.student.id);
     for (let i = 0; i < n; i++) {
       const ct = contacts[i];
-      const ref = ct?.email || ct?.reminder;
-      const head = i === 0 ? `<td class="ec-who" rowspan="${n}"><strong>${esc(g.student.name)}</strong></td>` : '';
-      const who = ref ? `<td class="ec-contact" title="${esc(ref.contactLabel)}"><span class="ec-lang-tag">${M.LANGUAGE_SHORT[ref.language]}</span><span>${esc(ref.recipients[0] || '')}</span></td>` : '<td class="ec-contact ec-muted">Pas d’adresse e-mail</td>';
-      const when = i === 0 ? `<td class="ec-when" rowspan="${n}">${esc(M.formatDateShort(g.appointment.date))} · ${M.formatTime(g.appointment.startMinutes)}</td>` : '';
-      const eb = hasEb && i === 0 ? cell(g.eb, 'eb').replace('rowspan="ROWS"', `rowspan="${n}"`) : '';
-      rows.push(`<tr class="${i === n - 1 ? 'ec-group-end' : ''}">${head}${who}${when}${cell(ct?.email, 'email')}${cell(ct?.reminder, 'reminder')}${eb}</tr>`);
+      const ref = ct?.email || ct?.reminder, slot = ref ? ref.id.split(':')[3].replace('contact', '') : '1';
+      const head = i === 0 ? `<td class="ec-who" rowspan="${n}"><button type="button" class="ec-jump" data-jump="name" data-sid="${sid}" title="Voir l’élève dans la liste">${esc(g.student.name)}</button></td>` : '';
+      const okMail = ref && ref.recipients.every(M.validEmail);
+      const who = ebOnly ? '' : ref ? `<td class="ec-contact" title="${esc(ref.contactLabel)}"><button type="button" class="ec-jump ec-lang-tag" data-jump="lang" data-sid="${sid}" data-slot="${slot}" title="Changer la langue de ce contact">${M.LANGUAGE_SHORT[ref.language]}</button><button type="button" class="ec-jump${okMail ? '' : ' ec-jump-bad'}" data-jump="email" data-sid="${sid}" data-slot="${slot}" title="${okMail ? 'Modifier l’adresse dans la liste' : 'Adresse à corriger'}">${esc(ref.recipients[0] || '')}</button></td>` : `<td class="ec-contact"><button type="button" class="ec-jump ec-jump-bad" data-jump="email" data-sid="${sid}" data-slot="1">Ajouter une adresse e-mail</button></td>`;
+      const when = i === 0 ? `<td class="ec-when" rowspan="${n}"><button type="button" class="ec-jump" data-jump="appt" data-appt-id="${esc(g.appointment.id)}" title="Voir le rendez-vous dans le calendrier">${esc(M.formatDateShort(g.appointment.date))} · ${M.formatTime(g.appointment.startMinutes)}</button></td>` : '';
+      const eb = hasEb && show('eb') && i === 0 ? cell(g.eb, 'eb').replace('rowspan="ROWS"', `rowspan="${n}"`) : '';
+      rows.push(`<tr class="${i === n - 1 ? 'ec-group-end' : ''}">${head}${who}${when}${show('email') ? cell(ct?.email, 'email') : ''}${show('reminder') ? cell(ct?.reminder, 'reminder') : ''}${eb}</tr>`);
     }
     // Opened messages unfold right under the student, in table order; several can stay open.
-    const open = [...contacts.map(ct => ct.email), ...contacts.map(ct => ct.reminder), g.eb].filter(e => e && expanded.has(e.id));
+    const open = [...(show('email') ? contacts.map(ct => ct.email) : []), ...(show('reminder') ? contacts.map(ct => ct.reminder) : []), show('eb') ? g.eb : null].filter(e => e && expanded.has(e.id));
     if (open.length) for (let k = 0; k < rows.length; k++) rows[k] = rows[k].replace('<tr class="', '<tr class="ec-open-group ');
-    if (open.length === 1) rows.push(`<tr class="ec-detail-row"><td colspan="${cols}">${preview(open[0])}</td></tr>`);
-    else if (open.length) rows.push(`<tr class="ec-detail-row"><td colspan="${cols}"><div class="ec-detail-group"><div class="ec-detail-group-head"><strong>${esc(g.student.name)}</strong><span>${open.length} messages ouverts</span></div>${open.map(e => preview(e, true)).join('')}</div></td></tr>`);
+    if (open.length === 1) rows.push(`<tr class="ec-detail-row"><td colspan="${visCols}">${preview(open[0])}</td></tr>`);
+    else if (open.length) rows.push(`<tr class="ec-detail-row"><td colspan="${visCols}"><div class="ec-detail-group"><div class="ec-detail-group-head"><strong>${esc(g.student.name)}</strong><span>${open.length} messages ouverts</span></div>${open.map(e => preview(e, true)).join('')}</div></td></tr>`);
     return rows.join('');
   }).join('');
   const stat = (c, title, verb) => {
@@ -738,7 +747,7 @@ function renderSend() {
     let act = '';
     if (c !== 'eb' && !DIRECT && left) act = `<button type="button" class="ec-button ec-small${c === 'email' ? ' ec-primary' : ''}" data-batch="${c}" title="Avec Power Automate">${icon('send')}${c === 'reminder' ? 'Tout programmer…' : 'Tout envoyer…'}</button>`;
     if (c !== 'eb' && DIRECT) act = `<button type="button" class="ec-button ec-primary ec-small" data-batch="${c}"${picked && msName() && !demoBusy ? '' : ' disabled'}${msName() ? '' : ' title="Connectez-vous d’abord"'}>${icon('send')}${c === 'reminder' ? 'Programmer' : 'Envoyer'} ${picked || ''}</button>`;
-    return `<div class="ec-stat${done === total && total ? ' ec-stat-done' : ''}"><div class="ec-stat-num">${done}<span> / ${total}</span></div><div class="ec-stat-label">${title} ${verb}${c === 'reminder' ? ` · ${esc(reminderRule())}` : ''}</div><div class="ec-progress"><i style="width:${total ? Math.round(done / total * 100) : 0}%"></i></div>${act}</div>`;
+    return `<div class="ec-stat${done === total && total ? ' ec-stat-done' : ''}${sendFilter === c ? ' ec-stat-on' : ''}" data-filter="${c}" role="button" tabindex="0" aria-pressed="${sendFilter === c}" title="${sendFilter === c ? 'Tout afficher' : 'Afficher seulement cette colonne'}"><div class="ec-stat-num">${done}<span> / ${total}</span></div><div class="ec-stat-label">${title} ${verb}${c === 'reminder' ? ` · ${esc(reminderRule())}` : ''}</div><div class="ec-progress"><i style="width:${total ? Math.round(done / total * 100) : 0}%"></i></div>${act}</div>`;
   };
   const colHead = (c, title) => {
     if (!DIRECT || c === 'eb') return `<th class="ec-col"><span>${title}</span></th>`;
@@ -746,7 +755,7 @@ function renderSend() {
     return `<th class="ec-col"><label class="ec-col-pick"><input type="checkbox" data-demo-all="${c}"${all ? ' checked' : ''}${demoBusy ? ' disabled' : ''}><span>${title}</span></label></th>`;
   };
   const stats = groups.length ? `<div class="ec-stats">${stat('email', 'Confirmations', 'envoyées')}${stat('reminder', 'Rappels', DIRECT ? 'programmés' : 'envoyés')}${hasEb ? stat('eb', 'e-Bichelchen', 'copiés') : ''}</div>` : '';
-  const table = groups.length ? `<div class="ec-matrix-wrap"><table class="ec-matrix"><thead><tr><th>Élève</th><th>Contact</th><th>Rendez-vous</th>${colHead('email', 'Confirmation')}${colHead('reminder', 'Rappel')}${hasEb ? colHead('eb', 'e-Bichelchen') : ''}</tr></thead><tbody>${body}</tbody></table></div>`
+  const table = groups.length ? `<div class="ec-matrix-wrap"><table class="ec-matrix${sendFilter ? ' ec-matrix-filtered' : ''}"><thead><tr><th>Élève</th>${ebOnly ? '' : '<th>Contact</th>'}<th>Rendez-vous</th>${show('email') ? colHead('email', 'Confirmation') : ''}${show('reminder') ? colHead('reminder', 'Rappel') : ''}${hasEb && show('eb') ? colHead('eb', 'e-Bichelchen') : ''}</tr></thead><tbody>${body}</tbody></table></div>`
     : `<div class="ec-empty ec-empty-small"><p>${S.appointments.length ? 'Aucun rendez-vous à venir.' : 'Placez d’abord les rendez-vous dans le calendrier.'}</p></div>`;
   const actions = DIRECT ? '' : `<label class="ec-inline">Messagerie <select data-mail-client><option value="outlook"${S.settings.mailClient !== 'mailto' ? ' selected' : ''}>Outlook sur le web</option><option value="mailto"${S.settings.mailClient === 'mailto' ? ' selected' : ''}>Application de messagerie</option></select></label>`;
   const sub = CHANNELS.map(([c, label]) => { const [d, t] = count(c); return `${label} ${d}/${t}`; }).join(' · ');
@@ -791,6 +800,12 @@ function captureDrafts() {
     if (el && editingIds.has(id)) drafts.set(id, {html: el.innerHTML, subject: d.querySelector('[data-ov-subject]')?.value ?? ''});
   }
 }
+// A personal text written for another time: the appointment moved afterwards.
+function staleOverride(e) {
+  const ov = S.messageOverrides[M.overrideKey(e.channel, e.student.id, e.appointment.id, e.language)];
+  return ov && ov.at && ov.at !== M.appointmentStamp(e.appointment) ? ov.at : null;
+}
+function stampLabel(at) { const [d, m] = at.split(' '); return `${M.formatDateShort(d)} · ${M.formatTime(Number(m))}`; }
 // Opening or closing never moves what you are looking at: the anchor keeps its place on screen.
 function stableRender(anchorId) {
   const find = () => anchorId ? panes.send.querySelector(`[data-entry="${CSS.escape(anchorId)}"] .ec-status`) : null;
@@ -826,6 +841,7 @@ async function copyMessage(e) {
     if (navigator.clipboard && globalThis.ClipboardItem && e.kind !== 'eb') await navigator.clipboard.write([new ClipboardItem({'text/html': new Blob([m.html], {type: 'text/html'}), 'text/plain': new Blob([plain], {type: 'text/plain'})})]);
     else await navigator.clipboard.writeText(plain);
     notice(e.kind === 'eb' ? 'Objet et texte copiés : collez-les dans e-Bichelchen.' : 'Message copié (avec mise en forme) : collez-le dans le corps du message.');
+    return true;
   } catch { await ask({title: 'Copier le message', body: `<textarea class="ec-textarea" rows="12" readonly>${esc(plain)}</textarea>`, onOpen: f => { const t = f.querySelector('textarea'); t.focus(); t.select(); }}); }
 }
 function openMail(e) {
@@ -966,6 +982,7 @@ ${reminder ? '<p class="ec-note">Chaque rappel part au moment prévu : le flux a
 }
 // Modification pour un élève : directement dans l’aperçu, avec la même barre de mise en forme que les modèles.
 const editingIds = new Set();
+let sendFilter = null; // 'email' | 'reminder' | 'eb' | null
 function overrideHtml(e) {
   const key = M.overrideKey(e.channel, e.student.id, e.appointment.id, e.language), cur = S.messageOverrides[key];
   if (cur) return M.htmlFromDelta(cur.deltaJson, {wrap: false});
@@ -996,7 +1013,7 @@ function saveEdit(e) {
   const key = M.overrideKey(e.channel, e.student.id, e.appointment.id, e.language);
   const delta = JSON.stringify(opsFromEditor(el));
   editingIds.delete(e.id); drafts.delete(e.id); dirtyIds.delete(e.id);
-  mutation(s => { s.messageOverrides[key] = {subject, deltaJson: delta}; }, `Message modifié pour ${e.student.name}.`) || renderSend();
+  mutation(s => { s.messageOverrides[key] = {subject, deltaJson: delta, at: M.appointmentStamp(e.appointment)}; }, `Message modifié pour ${e.student.name}.`) || renderSend();
 }
 const sendMouseDown = e => { if (e.target.closest('.ec-toolbar') && !e.target.closest('select')) e.preventDefault(); };
 panes.send.addEventListener('mousedown', sendMouseDown);
@@ -1012,6 +1029,96 @@ document.addEventListener('keydown', e => {
   const next = neighbourCell(a, e.key); if (!next) return;
   e.preventDefault(); next.focus();
 });
+// ---------- Filter: the progress strip doubles as a column filter ----------
+function setFilter(c) { sendFilter = c; stableRender(null); }
+panes.send.addEventListener('click', e => {
+  const st = e.target.closest('.ec-stat[data-filter]'); if (!st || e.target.closest('button,input,label')) return;
+  setFilter(sendFilter === st.dataset.filter ? null : st.dataset.filter);
+});
+panes.send.addEventListener('keydown', e => { const st = e.target.closest?.('.ec-stat[data-filter]'); if (st && (e.key === 'Enter' || e.key === ' ') && e.target === st) { e.preventDefault(); setFilter(sendFilter === st.dataset.filter ? null : st.dataset.filter); } });
+// ---------- e-Bichelchen: copy, mark, then the next child ----------
+async function copyNext(entry) {
+  if (!(await copyMessage(entry))) return;
+  const all = M.sendEntries(S, 'eb', new Date()), order = new Map(S.students.map((st, i) => [st.id, i]));
+  all.sort((a, b) => order.get(a.student.id) - order.get(b.student.id));
+  const at = all.findIndex(x => x.id === entry.id);
+  const next = [...all.slice(at + 1), ...all.slice(0, at)].find(x => x.id !== entry.id && !M.isSent(S, x));
+  expanded.delete(entry.id); editingIds.delete(entry.id);
+  if (next) expanded.add(next.id);
+  const sent = M.isSent(S, entry);
+  if (!sent) mutation(s => { const fresh = entryById(entry.id); if (fresh) M.setSent(s, fresh, true); }, next ? `Copié pour ${entry.student.name}. Suivant : ${next.student.name}.` : 'Tous les textes e-Bichelchen ont été copiés.');
+  else { renderSend(); notice(next ? `Suivant : ${next.student.name}.` : 'Tous les textes e-Bichelchen ont été copiés.'); }
+  const d = next && detailOf(next.id);
+  if (d) { const b = stageBox(d); revealBox(b.x, b.y, b.w, Math.min(b.h, 360)); }
+}
+// ---------- Jumps across the surface, and the way back ----------
+function stageBox(el) {
+  const s = stage.getBoundingClientRect(), r = el.getBoundingClientRect(), z = view.zoom;
+  return {x: (r.left - s.left) / z, y: (r.top - s.top) / z, w: r.width / z, h: r.height / z};
+}
+// Minimal pan, same zoom; the bottom safe area keeps the zoom control off the target.
+function revealBox(x, y, w, h, {center = false} = {}) {
+  const v = vp.getBoundingClientRect(), z = view.zoom, m = 24 / z, mb = 76 / z;
+  const vx = (vp.scrollLeft - view.ox) / z, vy = (vp.scrollTop - view.oy) / z, vw = v.width / z, vh = v.height / z;
+  const visible = x >= vx + m && x + w <= vx + vw - m && y >= vy + m && y + h <= vy + vh - mb;
+  if (visible) return false;
+  let nx = vx, ny = vy;
+  if (center) { nx = w + 2 * m > vw ? x - m : x + w / 2 - vw / 2; ny = h + m + mb > vh ? y - m : y - vh * .3; }
+  else {
+    if (w + 2 * m > vw || x - m < vx) nx = x - m; else if (x + w + m > vx + vw) nx = x + w + m - vw;
+    if (h + m + mb > vh || y - m < vy) ny = y - m; else if (y + h + mb > vy + vh) ny = y + h + mb - vh;
+  }
+  camera(z, nx, ny); return true;
+}
+const trail = [];
+const PANE_NAMES = {students: 'Élèves', calendar: 'Calendrier', messages: 'Messages', send: 'Envoi'};
+function renderBack() {
+  const b = $('[data-back]'), t = trail[trail.length - 1];
+  if (!t) { b.hidden = true; return; }
+  b.hidden = false; b.innerHTML = `${icon('back')}<span>Retour à ${esc(t.label)}</span>${t.who ? `<em>· ${esc(t.who)}</em>` : ''}`;
+}
+function flash(el) { el.classList.remove('ec-flash-target'); void el.offsetWidth; el.classList.add('ec-flash-target'); setTimeout(() => el.classList.remove('ec-flash-target'), 1500); }
+// Arrive at a target: pan only if needed (zoom kept), light it up, optionally put the cursor in it.
+function arrive(el, {focus = null, flashEl = el} = {}) {
+  if (!el) return;
+  if (view.zoom < .55) { const b = stageBox(el); camera(1, b.x + b.w / 2 - vp.clientWidth / 2, b.y + b.h / 2 - vp.clientHeight / 2); }
+  else { const b = stageBox(el); revealBox(b.x, b.y, b.w, b.h, {center: true}); }
+  setTimeout(() => { flash(flashEl); if (focus && !TOUCH) { focus.focus({preventScroll: true}); try { if (focus.type === 'text') { const n = focus.value.length; focus.setSelectionRange(n, n); } } catch {} } }, 300);
+}
+function jump(b) {
+  const from = b.closest('[data-pane]')?.dataset.pane, kind = b.dataset.jump, sid = b.dataset.sid;
+  const st = sid && S.students.find(x => x.id === sid);
+  let sel = `[data-jump="${kind}"]` + (sid ? `[data-sid="${CSS.escape(sid)}"]` : '') + (b.dataset.slot ? `[data-slot="${b.dataset.slot}"]` : '') + (b.dataset.apptId ? `[data-appt-id="${CSS.escape(b.dataset.apptId)}"]` : '');
+  const entry = b.closest('[data-preview-of]')?.dataset.previewOf; if (entry) sel = `[data-preview-of="${CSS.escape(entry)}"] ` + sel;
+  const r = b.getBoundingClientRect();
+  trail.push({label: PANE_NAMES[from] || 'la vue précédente', who: st?.name || (entry ? entryById(entry)?.student.name : '') || '', zoom: view.zoom, x: (vp.scrollLeft - view.ox) / view.zoom, y: (vp.scrollTop - view.oy) / view.zoom, pane: from, sel, top: r.top, left: r.left});
+  if (trail.length > 12) trail.shift();
+  renderBack();
+  if (kind === 'name' || kind === 'email' || kind === 'lang') {
+    const row = panes.students.querySelector(`tr[data-student="${CSS.escape(sid)}"]`); if (!row) return;
+    const field = kind === 'name' ? null : row.querySelector(`[data-field="${kind === 'email' ? 'email' : 'lang'}${b.dataset.slot || 1}"]`);
+    arrive(field || row, {focus: kind === 'email' ? field : null, flashEl: field || row});
+  } else if (kind === 'appt') {
+    arrive($(`[data-appt="${CSS.escape(b.dataset.apptId)}"]`, panes.calendar));
+  } else if (kind === 'template') {
+    if (typeof flushRich === 'function') flushRich();
+    ui.kind = b.dataset.kind; ui.lang = b.dataset.lang; saveUi(); renderMessages();
+    const ed = $('.ec-editor, [data-rich="template"]', panes.messages) || panes.messages;
+    arrive(ed);
+  }
+}
+function goBack() {
+  const t = trail.pop(); renderBack(); if (!t) return;
+  camera(t.zoom, t.x, t.y);
+  // The layout may have changed meanwhile: bring the starting point back to where it was on screen.
+  setTimeout(() => {
+    const el = t.pane && panes[t.pane]?.querySelector(t.sel); if (!el) return;
+    const r = el.getBoundingClientRect(), dy = r.top - t.top, dx = r.left - t.left;
+    if (Math.abs(dy) > 1 || Math.abs(dx) > 1) vp.scrollBy({left: dx, top: dy});
+    flash(el.closest('td') || el);
+  }, 320);
+}
+$('[data-back]').addEventListener('click', goBack);
 function neighbourCell(from, key) {
   const all = [...panes.send.querySelectorAll('.ec-status[data-preview]')], r = from.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
   let best = null, bestD = Infinity;
@@ -1039,6 +1146,7 @@ function sendClick(e) {
   if (b.hasAttribute('data-demo-logout')) { if (DEMO) demoUser = null; else Auth.logout(); renderSend(); return; }
   if (b.hasAttribute('data-batch')) { const c = b.dataset.batch; if (DEMO) demoSend(c); else if (DIRECT) directSend(c); else batchSend(c); return; }
   if (b.hasAttribute('data-close-all')) { closeAllDetails(); return; }
+  if (b.hasAttribute('data-filter-off')) { setFilter(null); return; }
   const row = b.closest('[data-entry]') || b.closest('[data-preview-of]');
   const id = row?.dataset.entry || row?.dataset.previewOf; if (!id) return;
   const entry = entryById(id); if (!entry) return;
@@ -1049,6 +1157,8 @@ function sendClick(e) {
   if (b.hasAttribute('data-unsaved-drop')) { closeDetail(id, {force: true}); return; }
   if (b.hasAttribute('data-unsaved-save')) { saveEdit(entry); closeDetail(id, {force: true}); return; }
   if (b.hasAttribute('data-copy')) { copyMessage(entry); return; }
+  if (b.hasAttribute('data-copy-next')) { copyNext(entry); return; }
+  if (b.hasAttribute('data-ack-override')) { const key = M.overrideKey(entry.channel, entry.student.id, entry.appointment.id, entry.language); mutation(s => { if (s.messageOverrides[key]) s.messageOverrides[key].at = M.appointmentStamp(entry.appointment); }, 'C’est noté : le texte reste tel quel.'); return; }
   if (b.hasAttribute('data-fail-reason')) { notice(`${entry.recipients.join(', ')} : ${sendErrors.get(entry.id) || 'échec'}`); return; }
   if (b.hasAttribute('data-open-mail')) { openMail(entry); return; }
   if (b.hasAttribute('data-edit-override')) { startEdit(entry); return; }
@@ -1069,8 +1179,9 @@ root.addEventListener('click', async e => {
   const b = e.target.closest('button,[data-appt]'); if (!b) return;
   if (!b.closest('details')) closeMenus();
   if (b.dataset.go) { goTo(b.dataset.go); return; }
+  if (b.dataset.jump) { jump(b); return; }
   if (b.dataset.removeStudent) { removeStudent(b.dataset.removeStudent); return; }
-  if (b.dataset.gotoAppt) { const a = S.appointments.find(x => x.id === b.dataset.gotoAppt); if (a) focusAppointment(a.id); return; }
+  if (b.dataset.gotoAppt) { const a = S.appointments.find(x => x.id === b.dataset.gotoAppt); if (a) { b.dataset.jump = 'appt'; b.dataset.apptId = a.id; jump(b); delete b.dataset.jump; } return; }
   if (b.dataset.sort) { b.closest('details').open = false; const by = b.dataset.sort; mutation(s => { s.students = M.sortStudents(s.students, by); }, by === 'last' ? 'Élèves triés par nom de famille.' : 'Élèves triés par prénom.'); return; }
   if (b.dataset.toggleDate) { toggleDate(b.dataset.toggleDate); return; }
   if (b.dataset.removeDate) { toggleDate(b.dataset.removeDate); return; }

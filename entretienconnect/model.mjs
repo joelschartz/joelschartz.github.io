@@ -212,7 +212,7 @@ export function readSnapshot(json) {
   settings.gapMinutes = Math.max(0, Math.min(120, Math.round(settings.gapMinutes / SLOT) * SLOT));
   settings.reminderDays = Math.max(0, Math.min(14, settings.reminderDays));
   const overrides = {};
-  if (json.messageOverrides && typeof json.messageOverrides === 'object') for (const [k, v] of Object.entries(json.messageOverrides)) if (v && typeof v === 'object') overrides[k] = {subject: str(v.subject), deltaJson: normalizeDelta(v.deltaJson ?? v.delta ?? v.body ?? '')};
+  if (json.messageOverrides && typeof json.messageOverrides === 'object') for (const [k, v] of Object.entries(json.messageOverrides)) if (v && typeof v === 'object') overrides[k] = {subject: str(v.subject), deltaJson: normalizeDelta(v.deltaJson ?? v.delta ?? v.body ?? ''), ...(v.at ? {at: str(v.at)} : {})};
   const students = (Array.isArray(json.students) ? json.students : []).filter(x => x && typeof x === 'object').map(readStudent);
   const ids = new Set(); for (const st of students) { while (ids.has(st.id)) st.id = newId('student'); ids.add(st.id); }
   const appointments = (Array.isArray(json.appointments) ? json.appointments : []).filter(x => x && typeof x === 'object').map(readAppointment).filter(a => /^\d{4}-\d{2}-\d{2}$/.test(a.date));
@@ -418,6 +418,8 @@ export function placeStudent(snap, studentId, date, startMinutes, durationMinute
   } else snap.appointments.push({id: newId('appointment'), date, startMinutes, durationMinutes: duration, studentId, sentEmail: false, sentReminder: false, sentEb: false});
   return true;
 }
+// « at » remembers the appointment (date + start) the personal text was written for.
+export const appointmentStamp = a => `${a.date} ${a.startMinutes}`;
 export function dropOverrides(snap, appointmentId) { for (const k of Object.keys(snap.messageOverrides)) if (k.includes(`:${appointmentId}:`)) delete snap.messageOverrides[k]; }
 export function removeAppointment(snap, appointmentId) {
   snap.appointments = snap.appointments.filter(a => a.id !== appointmentId);

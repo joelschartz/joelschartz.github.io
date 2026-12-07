@@ -815,3 +815,40 @@ details.ec-signature[open]>summary{margin-bottom:10px}
 .ec-status:hover .ec-status-chev{opacity:1}
 .ec-status[aria-expanded="true"] .ec-status-chev{transform:rotate(180deg);opacity:1}
 .ec-hint-eye>svg{width:15px;height:15px;color:#5956d6}
+/* ═════════ E6.2 · tout est relié : liens, retour, filtre ═════════ */
+.ec-jump{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left;border-radius:4px;letter-spacing:inherit}
+.ec-jump:hover{color:#5956d6}
+.ec-jump:not(.ec-lang-tag):hover::after{content:"→";margin-left:5px;font-size:11px;color:#5956d6}
+.ec-jump:focus-visible{outline:2px solid #5956d6;outline-offset:2px}
+.ec-who .ec-jump{font-weight:600;color:var(--ink)}
+.ec-who .ec-jump:hover{color:#5956d6}
+.ec-when .ec-jump{color:inherit}
+.ec-lang-tag.ec-jump{cursor:pointer}
+.ec-lang-tag.ec-jump:hover{background:#eeeefc;color:#5956d6}
+.ec-jump-bad,.ec-jump-bad:hover{color:#c83c3c;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px}
+.ec-jump-bad:hover::after{color:#c83c3c!important}
+@keyframes ec-target{0%,45%{box-shadow:0 0 0 3px rgba(89,86,214,.32);background-color:#eeeefc}100%{box-shadow:0 0 0 3px rgba(89,86,214,0)}}
+@keyframes ec-target-row{0%,45%{background-color:#eeeefc}100%{background-color:transparent}}
+.ec-flash-target{animation:ec-target 1.5s ease-out}
+tr.ec-flash-target{animation:none}
+tr.ec-flash-target>td{animation:ec-target-row 1.5s ease-out}
+@media (prefers-reduced-motion:reduce){.ec-flash-target,tr.ec-flash-target>td{animation-duration:.01s}}
+/* Retour : une pille fixe sous la barre, seulement après un saut */
+.ec-back{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:40;height:36px;display:flex;align-items:center;gap:6px;padding:0 16px 0 12px;border:1px solid var(--line);border-radius:18px;background:var(--paper);box-shadow:0 2px 8px rgba(0,0,0,.06);font:inherit;font-size:13px;font-weight:500;color:var(--ink);cursor:pointer;animation:ec-unfold .2s ease}
+.ec-back[hidden]{display:none}
+.ec-back svg{width:16px;height:16px;color:#5956d6}
+.ec-back em{font-style:normal;font-weight:400;color:var(--muted)}
+.ec-back:hover{border-color:#c9c8f3}
+/* Le bandeau de progression sert aussi de filtre */
+.ec-stat[data-filter]{cursor:pointer;border-radius:12px;padding:10px 12px;margin:-10px -12px;transition:background .15s}
+.ec-stat[data-filter]:hover{background:#f5f5f7}
+.ec-stat[data-filter]:focus-visible{outline:2px solid #5956d6;outline-offset:0}
+.ec-stat.ec-stat-on{background:#f6f6fe;box-shadow:inset 0 0 0 1px #e0dff8}
+.ec-stat.ec-stat-on .ec-stat-label{color:#5956d6}
+.ec-filter-off{margin-left:auto;font-size:12px;color:#5956d6}
+.ec-hint-eye .ec-link+.ec-filter-off{margin-left:12px}
+/* Message personnel écrit pour un autre horaire */
+.ec-status .ec-status-stale{display:inline-grid;place-items:center;width:14px;height:14px;margin-left:4px;border-radius:50%;background:#a66b12;color:#fff;font-size:10px;font-weight:700;line-height:1}
+.ec-stale-note{display:grid;gap:4px;margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#fdf6e9;border:1px solid #f0dfbd;font-size:13px;color:var(--ink)}
+.ec-stale-note strong{font-weight:600;color:#a66b12}
+.ec-stale-note div{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}
