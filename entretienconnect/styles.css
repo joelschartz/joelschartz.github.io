@@ -862,3 +862,7 @@ tr.ec-flash-target>td{animation:ec-target-row 1.5s ease-out}
 .ec-copy-trail svg{width:15px;height:15px;color:#5956d6}
 .ec-copy-trail strong{color:var(--ink);font-weight:600}
 .ec-armed,.ec-armed:hover{color:#c83c3c!important;border-color:#f0c9c9!important;background:#fdf3f3!important}
+.ec-opened-note{display:grid;gap:4px;margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#f6f6fe;border:1px solid #e0dff8;font-size:13px;color:var(--ink)}
+.ec-opened-note strong{font-weight:600;color:#5956d6}
+.ec-opened-note span{color:var(--muted)}
+.ec-opened-note div{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}

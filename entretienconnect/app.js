@@ -1,8 +1,8 @@
 // EntretienConnect (web) · grande surface de travail : Élèves · Calendrier · Messages · Envoi.
-import * as M from './model.mjs?v=E6.3';
-import * as Auth from './auth.mjs?v=E6.3';
+import * as M from './model.mjs?v=E6.4';
+import * as Auth from './auth.mjs?v=E6.4';
 
-export const APP_VERSION = 'E6.3';
+export const APP_VERSION = 'E6.4';
 const root = document.getElementById('ec-app');
 const $ = (s, el = root) => el.querySelector(s);
 const $$ = (s, el = root) => [...el.querySelectorAll(s)];
@@ -697,7 +697,7 @@ function renderSend() {
     const sent = M.isSent(S, e), open = expanded.has(e.id), failed = !sent && sendErrors.has(e.id);
     const due = c === 'reminder' ? M.reminderDueAt(e.appointment, S.settings) : null, late = !sent && due && due < now;
     const bad = c !== 'eb' && !e.recipients.every(M.validEmail), stale = staleOverride(e);
-    const label = sent ? `${icon('check')}${c === 'reminder' && DIRECT ? 'programmé' : c === 'eb' ? 'copié' : 'envoyé'}` : failed ? `${icon('close')}échec` : bad ? 'Corriger l’adresse' : stale ? 'à vérifier' : due ? `${icon('clock')}${late ? 'dépassé' : esc(M.formatDateShort(M.isoDate(due)).replace(/^\S+ /, '') + ' · ' + M.formatTime(due.getHours() * 60 + due.getMinutes()))}` : c === 'eb' ? 'à copier' : 'à envoyer';
+    const label = sent ? `${icon('check')}${c === 'reminder' && DIRECT ? 'programmé' : c === 'eb' ? 'copié' : 'envoyé'}` : failed ? `${icon('close')}échec` : bad ? 'Corriger l’adresse' : stale ? 'à vérifier' : openedIds.has(e.id) && !DIRECT ? 'ouvert, à confirmer' : due ? `${icon('clock')}${late ? 'dépassé' : esc(M.formatDateShort(M.isoDate(due)).replace(/^\S+ /, '') + ' · ' + M.formatTime(due.getHours() * 60 + due.getMinutes()))}` : c === 'eb' ? 'à copier' : 'à envoyer';
     const pick = DIRECT && c !== 'eb' && !bad && !sent && !stale ? `<label class="ec-pick" title="Inclure dans l’envoi"><input type="checkbox" data-demo-pick${demoPicked(e, sent) ? ' checked' : ''}${demoBusy ? ' disabled' : ''}></label>` : '';
     return `<td class="ec-cell${sent ? ' ec-is-sent' : ''}${failed || bad ? ' ec-send-failed' : ''}${late ? ' ec-cell-late' : ''}" data-entry="${esc(e.id)}"${c === 'eb' ? ` rowspan="ROWS"` : ''}><div class="ec-cell-in">${pick}${bad && !sent ? `<button type="button" class="ec-status ec-fix" data-jump="email" data-sid="${esc(e.student.id)}" data-slot="${e.id.split(':')[3].replace('contact', '')}" title="Corriger l’adresse dans la liste des élèves">${label}</button>` : ''}<button type="button" class="ec-status${bad && !sent ? ' ec-hidden' : ''}${stale && !sent ? ' ec-status-check' : ''}" data-preview aria-expanded="${open}" title="${open ? 'Replier ce message' : 'Déplier ce message : aperçu et modification'}">${label}${stale ? `<span class="ec-status-stale" title="Le rendez-vous a changé depuis la modification">!</span>` : S.messageOverrides[M.overrideKey(e.channel, e.student.id, e.appointment.id, e.language)] ? `<span class="ec-status-own" title="Message personnalisé">${icon('pencil')}</span>` : ''}<span class="ec-status-chev">${icon('chev')}</span></button></div></td>`;
   };
@@ -709,13 +709,14 @@ function renderSend() {
       : c === 'eb' ? `<button type="button" class="ec-button ec-primary" data-copy-next>${icon('copy')}Copier et suivant</button><button type="button" class="ec-button" data-copy>Copier</button>` : '';
     const second = [!DIRECT && c !== 'eb' ? `<button type="button" class="ec-button" data-copy>${icon('copy')}Copier</button>` : '', `<button type="button" class="ec-button" data-edit-override>${icon('pencil')}Modifier</button>`, msg.overridden ? '<button type="button" class="ec-button ec-quiet" data-reset-override>Revenir au modèle</button>' : `<button type="button" class="ec-button ec-quiet" data-jump="template" data-kind="${e.kind}" data-lang="${e.language}">Voir le modèle</button>`].join('');
     const stale = staleOverride(e);
+    const openedNote = !sent && openedIds.has(e.id) && c !== 'eb' ? `<div class="ec-opened-note" role="status"><strong>Ouvert dans ${S.settings.mailClient === 'mailto' ? 'votre messagerie' : 'Outlook'}</strong><span>Une fois le message envoyé là-bas, confirmez-le ici. Si la fenêtre d’Outlook est restée vide, connectez-vous d’abord à Outlook dans ce navigateur, puis rouvrez le message.</span><div><button type="button" class="ec-button ec-primary ec-small" data-confirm-sent>${icon('check')}C’est envoyé</button><button type="button" class="ec-button ec-small" data-open-mail>Rouvrir</button><button type="button" class="ec-button ec-small ec-quiet" data-copy>${icon('copy')}Copier le texte</button></div></div>` : '';
     const staleNote = stale ? `<div class="ec-stale-note" role="status"><strong>Le rendez-vous a changé</strong><span>${sent ? `Ce message personnalisé est parti avec l’ancien horaire (${esc(stampLabel(stale))}). Le rendez-vous est maintenant le ${esc(M.formatDateShort(e.appointment.date))} · ${M.formatTime(e.appointment.startMinutes)} : pensez à prévenir les parents.` : `Vous aviez personnalisé ce message pour le ${esc(stampLabel(stale))}. Le rendez-vous est maintenant le ${esc(M.formatDateShort(e.appointment.date))} · ${M.formatTime(e.appointment.startMinutes)}. Il ne partira pas avec les autres tant que vous ne l’avez pas vérifié.`}</span><div><button type="button" class="ec-button ec-small" data-edit-override>${icon('pencil')}Modifier</button><button type="button" class="ec-button ec-small ec-quiet" data-reset-override>Revenir au modèle</button><button type="button" class="ec-link" data-ack-override>Confirmer le texte actuel</button></div></div>` : '';
     const mark = !DIRECT || c === 'eb' || sent ? `<button type="button" class="ec-link ec-mark" data-toggle-sent>${icon('check')}${sent ? 'Marquer comme non envoyé' : c === 'eb' ? 'Marquer comme copié' : 'Marquer comme envoyé'}</button>` : '';
     const fail = sendErrors.has(e.id) && !sent ? `<p class="ec-fail-reason">${icon('close')}${esc(sendErrors.get(e.id))}</p>` : '';
     const lang = esc(M.LANGUAGE_LABELS[e.language] || M.LANGUAGE_SHORT[e.language]);
     const meta = grouped ? (c === 'eb' ? lang : `${lang} · ${esc(e.contactLabel)}`) : c === 'eb' ? `${kindLabel} · ${lang}` : `${kindLabel} · ${lang} · ${esc(e.contactLabel)}`;
     const to = c === 'eb' ? '' : `<span class="ec-detail-to">${esc(e.recipients.join(', ') || 'sans adresse')}</span>`;
-    return `<div class="ec-detail" data-preview-of="${esc(e.id)}"><div class="ec-detail-head"><div class="ec-detail-what"><strong>${grouped ? kindLabel : esc(e.student.name)}</strong><span>${meta}${msg.overridden ? ' · <em>message personnalisé</em>' : ''}</span>${to}</div><button type="button" class="ec-icon-button" data-detail-close title="Refermer">${icon('close')}</button></div>${staleNote}<h3 class="ec-detail-subject">${esc(msg.subject)}</h3><div class="ec-detail-body ec-preview-body">${msg.html}</div>${fail}<div class="ec-detail-actions">${out}${second}<span class="ec-grow"></span>${mark}</div></div>`;
+    return `<div class="ec-detail" data-preview-of="${esc(e.id)}"><div class="ec-detail-head"><div class="ec-detail-what"><strong>${grouped ? kindLabel : esc(e.student.name)}</strong><span>${meta}${msg.overridden ? ' · <em>message personnalisé</em>' : ''}</span>${to}</div><button type="button" class="ec-icon-button" data-detail-close title="Refermer">${icon('close')}</button></div>${openedNote}${staleNote}<h3 class="ec-detail-subject">${esc(msg.subject)}</h3><div class="ec-detail-body ec-preview-body">${msg.html}</div>${fail}<div class="ec-detail-actions">${out}${second}<span class="ec-grow"></span>${mark}</div></div>`;
   };
   // Visible message columns: all of them, or only the one chosen in the progress strip.
   const show = c => !sendFilter || sendFilter === c;
@@ -848,11 +849,10 @@ function openMail(e) {
   const data = {to: e.recipients, subject: m.subject, body: m.plain};
   if (S.settings.mailClient === 'mailto') location.href = M.mailtoUrl(data);
   else window.open(M.outlookUrl(data), '_blank', 'noopener');
-  if (!M.isSent(S, e)) {
-    mutation(s => { const fresh = entryById(e.id); if (fresh) M.setSent(s, fresh, true); });
-    notice(`${e.student.name} : marqué comme envoyé.`, {label: 'Annuler', run: () => mutation(s => { const fresh = entryById(e.id); if (fresh) M.setSent(s, fresh, false); })});
-  }
+  // Opening is not sending: the teacher confirms once the mail really left Outlook.
+  if (!M.isSent(S, e)) { openedIds.add(e.id); expanded.add(e.id); stableRender(e.id); }
 }
+const openedIds = new Set();
 // ---------- Démonstration : connexion Microsoft simulée ----------
 if (DEMO && !S.settings.logoDataUrl) fetch('assets/schullogo.png').then(r => r.ok ? r.blob() : null).then(blob => blob && new Promise(res => { const f = new FileReader(); f.onload = () => res(f.result); f.readAsDataURL(blob); })).then(url => { if (url) { S.settings.logoDataUrl = url; S.settings.useLogo = true; persist(); render(); } }).catch(() => {});
 if (DEMO) $('.ec-document-title')?.insertAdjacentHTML('beforeend', '<span class="ec-demo-pill">Démo</span>');
@@ -1151,7 +1151,7 @@ function sendClick(e) {
   const row = b.closest('[data-entry]') || b.closest('[data-preview-of]');
   const id = row?.dataset.entry || row?.dataset.previewOf; if (!id) return;
   const entry = entryById(id); if (!entry) return;
-  if (b.hasAttribute('data-toggle-sent')) { const v = !M.isSent(S, entry); mutation(s => { const fresh = entryById(id); if (fresh) M.setSent(s, fresh, v); }); return; }
+  if (b.hasAttribute('data-toggle-sent')) { openedIds.delete(entry.id); const v = !M.isSent(S, entry); mutation(s => { const fresh = entryById(id); if (fresh) M.setSent(s, fresh, v); }); return; }
   if (b.hasAttribute('data-preview')) { if (expanded.has(id)) closeDetail(id); else { expanded.add(id); if (!ui.seenPreview) { ui.seenPreview = true; saveUi(); } stableRender(id); } return; }
   if (b.hasAttribute('data-detail-close')) { closeDetail(id); return; }
   if (b.hasAttribute('data-unsaved-stay')) { b.closest('.ec-unsaved-edit').remove(); return; }
@@ -1159,6 +1159,7 @@ function sendClick(e) {
   if (b.hasAttribute('data-unsaved-save')) { saveEdit(entry); closeDetail(id, {force: true}); return; }
   if (b.hasAttribute('data-copy')) { copyMessage(entry); return; }
   if (b.hasAttribute('data-copy-next')) { copyNext(entry); return; }
+  if (b.hasAttribute('data-confirm-sent')) { openedIds.delete(entry.id); mutation(s => { const fresh = entryById(entry.id); if (fresh) M.setSent(s, fresh, true); }, `${entry.student.name} : envoyé.`); return; }
   if (b.hasAttribute('data-ack-override')) { const key = M.overrideKey(entry.channel, entry.student.id, entry.appointment.id, entry.language); mutation(s => { if (s.messageOverrides[key]) s.messageOverrides[key].at = M.appointmentStamp(entry.appointment); }, 'C’est noté : le texte reste tel quel.'); return; }
   if (b.hasAttribute('data-fail-reason')) { notice(`${entry.recipients.join(', ')} : ${sendErrors.get(entry.id) || 'échec'}`); return; }
   if (b.hasAttribute('data-open-mail')) { openMail(entry); return; }
