@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reifen-Livebild</title>
+<style>
+  :root { --bg:#111; --fg:#eee; --mut:#999; --acc:#4fc3f7; --ok:#7bd88f; --warn:#ffb74d; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.4 -apple-system, system-ui, sans-serif; }
+  header { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:10px 14px; background:#1b1b1b; border-bottom:1px solid #333; }
+  h1 { font-size:17px; margin:0 12px 0 0; }
+  button, select, input { font:inherit; color:var(--fg); background:#2a2a2a; border:1px solid #444; border-radius:6px; padding:5px 10px; }
+  button:hover { border-color:var(--acc); }
+  button.on { background:#1e4d63; border-color:var(--acc); }
+  #verbinden { background:#1e4d63; border-color:var(--acc); font-weight:600; }
+  input[type=number] { width:70px; }
+  #status { color:var(--mut); margin-left:auto; }
+  main { display:flex; flex-wrap:wrap; gap:18px; padding:14px; }
+  .bild { position:relative; }
+  canvas { display:block; image-rendering:pixelated; }
+  #bild { cursor:crosshair; border:1px solid #333; }
+  .seite { min-width:260px; flex:1; }
+  .box { background:#1b1b1b; border:1px solid #333; border-radius:8px; padding:10px 12px; margin-bottom:12px; }
+  .box h2 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--mut); margin:0 0 6px; }
+  .gross { font-size:26px; font-weight:600; }
+  .klein { color:var(--mut); font-size:13px; }
+  table { border-collapse:collapse; width:100%; }
+  td { text-align:center; padding:3px 2px; font-variant-numeric:tabular-nums; border:1px solid #333; }
+  #skala { height:12px; border-radius:3px; margin:4px 0 2px; }
+  .zeile { display:flex; justify-content:space-between; }
+  #hilfe { color:var(--mut); font-size:13px; padding:0 14px 20px; max-width:900px; }
+  #hilfe b { color:var(--fg); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Reifen-Livebild</h1>
+  <button id="verbinden">Verbinden</button>
+  <button id="raster">Raster 16×12</button>
+  <button id="spiegeln">Spiegeln</button>
+  <button id="kopf">Kopfüber</button>
+  <button id="zahlen">Zahlen</button>
+  <button id="halt">Anhalten</button>
+  <label class="klein">Farben <select id="bereich">
+    <option value="auto">automatisch</option>
+    <option value="fest">fest</option>
+  </select></label>
+  <span id="festwerte" style="display:none" class="klein">
+    <input type="number" id="fmin" value="15" step="1"> bis
+    <input type="number" id="fmax" value="50" step="1"> °C
+  </span>
+  <span id="status">nicht verbunden</span>
+</header>
+
+<main>
+  <div class="bild">
+    <canvas id="bild" width="768" height="576"></canvas>
+    <canvas id="profil" width="768" height="120" style="margin-top:6px"></canvas>
+    <div class="klein" id="profiltext">Säulen = wärmster Punkt je Spalte (Spalte 1–16 wie beim späteren Sensor)</div>
+  </div>
+  <div class="seite">
+    <div class="box">
+      <h2>Warmer Bereich (Reifen / Pflaster)</h2>
+      <div class="gross" id="warm">–</div>
+      <div class="klein" id="warm2">Spalten über der Schwelle</div>
+      <div class="klein">Schwelle <input type="range" id="schwelle" min="30" max="90" value="60" style="vertical-align:middle"> <span id="schwelleWert">60</span> % der Spanne</div>
+    </div>
+    <div class="box">
+      <h2>Temperatur</h2>
+      <div class="zeile"><span id="tmin">–</span><span id="tmax">–</span></div>
+      <canvas id="skala" width="300" height="12" style="width:100%"></canvas>
+      <div class="klein" id="maus">Maus über das Bild: Temperatur an der Stelle</div>
+    </div>
+    <div class="box">
+      <h2>Ränder des Bildes</h2>
+      <div>Oberste Zeile: <b id="oben">–</b></div>
+      <div>Unterste Zeile: <b id="unten">–</b></div>
+      <div class="klein">Wird eine Randzeile deutlich anders als der Reifen, sieht der Sensor dort Straße oder Radhaus.</div>
+    </div>
+    <div class="box">
+      <h2>8 Zonen (wie später in RaceChrono)</h2>
+      <table><tr id="zonen"><td>–</td></tr></table>
+      <div class="klein">aus den mittleren 4 Zeilen des 16×12-Rasters, je 2 Spalten pro Zone</div>
+    </div>
+    <div class="box klein" id="info">Bilder: 0 · – Bilder/s</div>
+  </div>
+</main>
+
+<div id="hilfe">
+  <b>So geht's:</b> Feather einschalten, „Verbinden“ klicken, im Fenster „Reifen-Livebild“ (oder „RejsaRubber…“) wählen und koppeln.
+  Mit <b>Spiegeln</b> und <b>Kopfüber</b> stellst du das Bild so ein, wie du es siehst, wenn du hinter dem Sensor stehst.
+  Für die Ausrichtung: Wärmepflaster an beide Reifenschultern und in die Mitte. Der Sensor sitzt richtig, wenn die beiden Schultern in Spalte 1 und 16 liegen
+  (oder knapp innen) und die Mitte bei 8,5. Die grüne Linie ist die Bildmitte.
+  Chrome braucht unter macOS die Erlaubnis für Bluetooth (Systemeinstellungen → Datenschutz &amp; Sicherheit → Bluetooth → Google Chrome).
+</div>
+
+<script>
+const NUS     = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const NUS_RX  = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';  // zum Feather schreiben
+const NUS_TX  = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';  // vom Feather (notify)
+const W = 32, H = 24;
+
+const $ = id => document.getElementById(id);
+const cv = $('bild'), ctx = cv.getContext('2d');
+const pf = $('profil'), pctx = pf.getContext('2d');
+
+let geraet = null, rxChar = null, puffer = '';
+let raw = null, rawW = 32, rawH = 24;   // Bild vom Feather (32x24 oder schon 16x12)
+let opt = { raster16:true, spiegeln:false, kopf:false, zahlen:true, halt:false };
+let anzahl = 0, zeiten = [];
+
+// --- Farbskala (Ironbow-artig) ---
+const stops = [[0,0,0,10],[0.15,30,0,90],[0.35,140,0,140],[0.55,220,40,40],[0.72,250,130,0],[0.88,255,210,40],[1,255,255,230]];
+function farbe(t) {
+  t = Math.max(0, Math.min(1, t));
+  for (let i = 1; i < stops.length; i++) {
+    if (t <= stops[i][0]) {
+      const a = stops[i-1], b = stops[i], f = (t - a[0]) / (b[0] - a[0]);
+      return [0,1,2].map(k => Math.round(a[k+1] + (b[k+1] - a[k+1]) * f));
+    }
+  }
+  return stops[stops.length-1].slice(1);
+}
+(function skala() {
+  const s = $('skala').getContext('2d');
+  for (let x = 0; x < 300; x++) { const c = farbe(x/299); s.fillStyle = `rgb(${c})`; s.fillRect(x,0,1,12); }
+})();
+
+// --- Bild in Anzeige-Ausrichtung bringen (Spiegeln / Kopfueber) und ggf. 2x2 mitteln ---
+function anzeigeBild() {
+  if (!raw) return null;
+  let w = rawW, h = rawH, d = raw;
+  if (opt.raster16 && rawW === 32) {
+    w = 16; h = 12; d = new Float32Array(w*h);
+    for (let r = 0; r < 12; r++) for (let c = 0; c < 16; c++) {
+      const i = (2*r)*32 + 2*c;
+      d[r*16+c] = (raw[i] + raw[i+1] + raw[i+32] + raw[i+33]) / 4;
+    }
+  }
+  const out = new Float32Array(w*h);
+  for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+    let rr = opt.kopf ? h-1-r : r;
+    let cc = opt.spiegeln ? w-1-c : c;
+    if (opt.kopf) cc = w-1-cc;           // Kopfueber = 180 Grad gedreht
+    out[r*w+c] = d[rr*w+cc];
+  }
+  return { w, h, d: out };
+}
+
+function zeichnen() {
+  const b = anzeigeBild();
+  if (!b) return;
+  let lo, hi;
+  if ($('bereich').value === 'fest') { lo = +$('fmin').value; hi = +$('fmax').value; }
+  else { lo = Math.min(...b.d); hi = Math.max(...b.d); }
+  const span = Math.max(hi - lo, 0.5);
+  const zw = cv.width / b.w, zh = cv.height / b.h;
+
+  for (let r = 0; r < b.h; r++) for (let c = 0; c < b.w; c++) {
+    const v = b.d[r*b.w+c];
+    ctx.fillStyle = `rgb(${farbe((v - lo) / span)})`;
+    ctx.fillRect(c*zw, r*zh, Math.ceil(zw), Math.ceil(zh));
+  }
+  if (opt.zahlen && opt.raster16) {
+    ctx.font = 'bold 15px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let r = 0; r < b.h; r++) for (let c = 0; c < b.w; c++) {
+      const v = b.d[r*b.w+c], t = (v - lo) / span;
+      ctx.fillStyle = t > 0.6 ? '#000' : '#fff';
+      ctx.fillText(v.toFixed(0), c*zw + zw/2, r*zh + zh/2);
+    }
+  }
+  // Spaltennummern 1-16 und Mittellinie
+  ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.lineWidth = 1;
+  for (let c = 1; c < 16; c++) { ctx.beginPath(); ctx.moveTo(c*cv.width/16, 0); ctx.lineTo(c*cv.width/16, cv.height); ctx.stroke(); }
+  ctx.strokeStyle = '#3f3'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(cv.width/2, 0); ctx.lineTo(cv.width/2, cv.height); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cv.width/2 - 12, cv.height/2); ctx.lineTo(cv.width/2 + 12, cv.height/2); ctx.stroke();
+
+  $('tmin').textContent = lo.toFixed(1) + ' °C';
+  $('tmax').textContent = hi.toFixed(1) + ' °C';
+
+  auswerten(b);
+}
+
+// --- Auswertung im 16x12-Raster (wie spaeterer Sensor) ---
+function raster16() {
+  const save = opt.raster16; opt.raster16 = true;
+  const b = anzeigeBild(); opt.raster16 = save; return b;
+}
+function auswerten() {
+  const g = raster16();
+  const lo = Math.min(...g.d), hi = Math.max(...g.d), span = hi - lo;
+  const spMax = [];
+  for (let c = 0; c < 16; c++) { let m = -1e9; for (let r = 0; r < 12; r++) m = Math.max(m, g.d[r*16+c]); spMax.push(m); }
+  const sch = +$('schwelle').value / 100, thr = lo + span * sch;
+
+  // Profil zeichnen
+  pctx.clearRect(0, 0, pf.width, pf.height);
+  const bw = pf.width / 16;
+  for (let c = 0; c < 16; c++) {
+    const t = span > 0 ? (spMax[c] - lo) / span : 0;
+    const hgt = 18 + t * (pf.height - 40);
+    pctx.fillStyle = `rgb(${farbe(t)})`;
+    pctx.fillRect(c*bw + 3, pf.height - 18 - hgt + 18, bw - 6, hgt - 18);
+    pctx.fillStyle = spMax[c] > thr && span >= 3 ? '#fff' : '#888';
+    pctx.font = '12px system-ui'; pctx.textAlign = 'center';
+    pctx.fillText(c+1, c*bw + bw/2, pf.height - 4);
+    pctx.fillText(spMax[c].toFixed(0), c*bw + bw/2, 12);
+  }
+  const ty = pf.height - 18 - (sch * (pf.height - 40));
+  pctx.strokeStyle = '#4fc3f7'; pctx.setLineDash([4,4]);
+  pctx.beginPath(); pctx.moveTo(0, ty); pctx.lineTo(pf.width, ty); pctx.stroke(); pctx.setLineDash([]);
+
+  if (span < 3) {
+    $('warm').textContent = 'kaum Wärme im Bild';
+    $('warm2').textContent = `Unterschied nur ${span.toFixed(1)} °C`;
+  } else {
+    let L = -1, R = -1;
+    for (let c = 0; c < 16; c++) if (spMax[c] > thr) { if (L < 0) L = c; R = c; }
+    const mitte = (L + R) / 2 + 1;
+    $('warm').textContent = `Spalte ${L+1} bis ${R+1}`;
+    const abw = mitte - 8.5;
+    $('warm2').innerHTML = `Mitte ${mitte.toFixed(1)} (soll 8,5) · ` +
+      (Math.abs(abw) < 0.6 ? '<span style="color:var(--ok)">mittig</span>'
+        : `<span style="color:var(--warn)">${abw > 0 ? 'nach rechts' : 'nach links'} verschoben</span>`) +
+      ` · Breite ${R-L+1} von 16`;
+  }
+  let oben = 0, unten = 0;
+  for (let c = 0; c < 16; c++) { oben += g.d[c]; unten += g.d[11*16+c]; }
+  $('oben').textContent = (oben/16).toFixed(1) + ' °C';
+  $('unten').textContent = (unten/16).toFixed(1) + ' °C';
+
+  // 8 Zonen aus den mittleren 4 Zeilen (4..7)
+  let html = '';
+  for (let z = 0; z < 8; z++) {
+    let s = 0; for (let r = 4; r < 8; r++) for (let c = 2*z; c < 2*z+2; c++) s += g.d[r*16+c];
+    const v = s / 8, t = span > 0 ? (v - lo) / span : 0;
+    html += `<td style="background:rgb(${farbe(t)});color:${t > 0.6 ? '#000' : '#fff'}">${v.toFixed(1)}</td>`;
+  }
+  $('zonen').innerHTML = html;
+}
+
+// --- Maus: Temperatur an der Stelle ---
+cv.addEventListener('mousemove', e => {
+  const b = anzeigeBild(); if (!b) return;
+  const rect = cv.getBoundingClientRect();
+  const c = Math.floor((e.clientX - rect.left) / rect.width * b.w);
+  const r = Math.floor((e.clientY - rect.top) / rect.height * b.h);
+  if (c < 0 || r < 0 || c >= b.w || r >= b.h) return;
+  const sp16 = Math.floor(c * 16 / b.w) + 1;
+  $('maus').textContent = `Zeile ${r+1}, Spalte ${c+1}${b.w === 32 ? ` (= Spalte ${sp16} von 16)` : ''}: ${b.d[r*b.w+c].toFixed(1)} °C`;
+});
+
+// --- Daten vom Feather ---
+let stat = { bytes:0, text:0, kaputt:0, letzteLaenge:0 }, letztesB = 0;
+function statusZeigen(fps) {
+  $('info').innerHTML = `Bilder: ${anzahl} · ${fps !== undefined ? fps.toFixed(1) : '–'} Bilder/s<br>` +
+    `empfangen: ${stat.bytes} Byte · Textzeilen: ${stat.text} · unvollständige Bilder: ${stat.kaputt}` +
+    (stat.kaputt ? ` (zuletzt ${stat.letzteLaenge} Pixel)` : '');
+}
+function modusZeichen() { return opt.raster16 ? 'K' : 'B'; }   // K = 16x12 (schnell), B = 32x24
+async function bildModusAnfordern(sofort) {
+  if (!rxChar) return;
+  const jetzt = performance.now();
+  if (!sofort && jetzt - letztesB < 1500) return;
+  letztesB = jetzt;
+  try { await rxChar.writeValue(new TextEncoder().encode(modusZeichen())); } catch (e) {}
+}
+function zeileVerarbeiten(z) {
+  if (!z) return;
+  if (z[0] !== '#') {                     // Feather noch im Text-Modus -> erneut umschalten
+    stat.text++; statusZeigen(); bildModusAnfordern(); return;
+  }
+  const k1 = z.indexOf(','), k2 = z.indexOf(',', k1 + 1);
+  const px = k2 > 0 ? z.slice(k2 + 1) : '';
+  const tmin = parseInt(z.slice(1, k1)) / 10, tmax = parseInt(z.slice(k1 + 1, k2)) / 10;
+  const groesse = px.length === 768 ? [32, 24] : px.length === 192 ? [16, 12] : null;
+  if (k1 < 0 || k2 < 0 || !groesse || isNaN(tmin) || isNaN(tmax)) {
+    stat.kaputt++; stat.letzteLaenge = px.length; statusZeigen(); return;
+  }
+  const span = tmax - tmin, d = new Float32Array(px.length);
+  for (let i = 0; i < px.length; i++) d[i] = tmin + (px.charCodeAt(i) - 48) / 63 * span;
+  anzahl++;
+  const jetzt = performance.now(); zeiten.push(jetzt); while (zeiten.length > 6) zeiten.shift();
+  const fps = zeiten.length > 1 ? (zeiten.length - 1) * 1000 / (jetzt - zeiten[0]) : 0;
+  statusZeigen(fps);
+  if (!opt.halt) { raw = d; [rawW, rawH] = groesse; zeichnen(); }
+}
+
+const dec = new TextDecoder();
+function datenEmpfangen(ev) {
+  const v = ev.target.value;
+  stat.bytes += v.byteLength;
+  puffer += dec.decode(v);
+  let i;
+  while ((i = puffer.indexOf('\n')) >= 0) {
+    zeileVerarbeiten(puffer.slice(0, i).trim());
+    puffer = puffer.slice(i + 1);
+  }
+  if (puffer.length > 4000) puffer = '';
+  if (anzahl === 0) statusZeigen();
+}
+
+async function verbinden() {
+  if (!navigator.bluetooth) {
+    alert('Dieser Browser kann kein Bluetooth. Bitte die Seite in Google Chrome öffnen.');
+    return;
+  }
+  try {
+    $('status').textContent = 'suche …';
+    geraet = await navigator.bluetooth.requestDevice({ filters: [{ services: [NUS] }] });
+    geraet.addEventListener('gattserverdisconnected', () => {
+      $('status').textContent = 'getrennt – nochmal „Verbinden“';
+      $('status').style.color = 'var(--warn)';
+    });
+    $('status').textContent = 'verbinde …';
+    const server = await geraet.gatt.connect();
+    const dienst = await server.getPrimaryService(NUS);
+    const tx = await dienst.getCharacteristic(NUS_TX);
+    rxChar = await dienst.getCharacteristic(NUS_RX);
+    tx.addEventListener('characteristicvaluechanged', datenEmpfangen);
+    await tx.startNotifications();
+    await rxChar.writeValue(new TextEncoder().encode(modusZeichen()));   // Feather in Bild-Modus schalten
+    puffer = '';
+    $('status').textContent = 'verbunden: ' + (geraet.name || 'Feather');
+    $('status').style.color = 'var(--ok)';
+  } catch (e) {
+    $('status').textContent = 'Fehler: ' + e.message;
+    $('status').style.color = 'var(--warn)';
+  }
+}
+
+// --- Bedienelemente ---
+function schalter(id, key, nachher) {
+  const el = $(id);
+  const set = () => el.classList.toggle('on', opt[key]);
+  el.onclick = () => { opt[key] = !opt[key]; set(); if (nachher) nachher(); zeichnen(); };
+  set();
+}
+$('verbinden').onclick = verbinden;
+schalter('raster', 'raster16', () => { $('raster').textContent = opt.raster16 ? 'Raster 16×12' : 'Raster 32×24'; bildModusAnfordern(true); });
+schalter('spiegeln', 'spiegeln');
+schalter('kopf', 'kopf');
+schalter('zahlen', 'zahlen');
+schalter('halt', 'halt');
+$('bereich').onchange = () => { $('festwerte').style.display = $('bereich').value === 'fest' ? '' : 'none'; zeichnen(); };
+$('fmin').oninput = $('fmax').oninput = zeichnen;
+$('schwelle').oninput = () => { $('schwelleWert').textContent = $('schwelle').value; zeichnen(); };
+
+// Testbild ohne Feather (zum Ansehen der Seite): ?demo in der Adresse
+if (location.search.includes('demo')) {
+  let t = 0;
+  setInterval(() => {
+    t += 0.3;
+    const lo = 18, hi = 48, d = [];
+    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+      let v = 20 + Math.random() * 0.6;
+      if (r > 3 && r < 20 && c > 2 && c < 29) v = 30 + 4 * Math.sin(c / 5 + t);
+      if (r > 8 && r < 13 && (Math.abs(c - 4) < 2 || Math.abs(c - 26) < 2 || Math.abs(c - 15) < 2)) v = 46;
+      d.push(v);
+    }
+    const mn = Math.min(...d), mx = Math.max(...d);
+    const s = d.map(v => String.fromCharCode(48 + Math.round((v - mn) / (mx - mn) * 63))).join('');
+    zeileVerarbeiten(`#${Math.round(mn*10)},${Math.round(mx*10)},${s}`);
+  }, 500);
+}
+</script>
+</body>
+</html>
