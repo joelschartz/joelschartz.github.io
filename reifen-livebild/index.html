@@ -31,6 +31,22 @@
   .zeile { display:flex; justify-content:space-between; }
   #hilfe { color:var(--mut); font-size:13px; padding:0 14px 20px; max-width:900px; }
   #hilfe b { color:var(--fg); }
+  .bild { width:100%; max-width:768px; }
+  #bild, #profil { width:100%; height:auto; touch-action:none; }
+  @media (max-width:700px) {
+    body { font-size:16px; }
+    header { padding:8px; gap:6px; }
+    h1 { width:100%; margin:0; }
+    header button { flex:1 1 30%; min-height:44px; }
+    header label, #festwerte { flex:1 1 100%; }
+    select, input { font-size:16px; }
+    #status { width:100%; margin-left:0; }
+    main { padding:8px; gap:12px; }
+    .seite { min-width:0; flex-basis:100%; }
+    .gross { font-size:22px; }
+    td { font-size:13px; padding:4px 1px; }
+    #hilfe { padding:0 10px 20px; }
+  }
 </style>
 </head>
 <body>
@@ -70,7 +86,7 @@
       <h2>Temperatur</h2>
       <div class="zeile"><span id="tmin">–</span><span id="tmax">–</span></div>
       <canvas id="skala" width="300" height="12" style="width:100%"></canvas>
-      <div class="klein" id="maus">Maus über das Bild: Temperatur an der Stelle</div>
+      <div class="klein" id="maus">Maus über das Bild oder antippen: Temperatur an der Stelle</div>
     </div>
     <div class="box">
       <h2>Ränder des Bildes</h2>
@@ -92,6 +108,7 @@
   Mit <b>Spiegeln</b> und <b>Kopfüber</b> stellst du das Bild so ein, wie du es siehst, wenn du hinter dem Sensor stehst.
   Für die Ausrichtung: Wärmepflaster an beide Reifenschultern und in die Mitte. Der Sensor sitzt richtig, wenn die beiden Schultern in Spalte 1 und 16 liegen
   (oder knapp innen) und die Mitte bei 8,5. Die grüne Linie ist die Bildmitte.
+  <b>Am iPhone:</b> Seite in der App Bluefy öffnen, Safari kann kein Bluetooth.
   Chrome braucht unter macOS die Erlaubnis für Bluetooth (Systemeinstellungen → Datenschutz &amp; Sicherheit → Bluetooth → Google Chrome).
 </div>
 
@@ -163,7 +180,8 @@ function zeichnen() {
     ctx.fillRect(c*zw, r*zh, Math.ceil(zw), Math.ceil(zh));
   }
   if (opt.zahlen && opt.raster16) {
-    ctx.font = 'bold 15px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const sk = cv.width / (cv.getBoundingClientRect().width || cv.width);
+    ctx.font = `bold ${Math.round(Math.min(15 * sk, zw * 0.45))}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (let r = 0; r < b.h; r++) for (let c = 0; c < b.w; c++) {
       const v = b.d[r*b.w+c], t = (v - lo) / span;
       ctx.fillStyle = t > 0.6 ? '#000' : '#fff';
@@ -198,17 +216,20 @@ function auswerten() {
   // Profil zeichnen
   pctx.clearRect(0, 0, pf.width, pf.height);
   const bw = pf.width / 16;
+  const psk = pf.width / (pf.getBoundingClientRect().width || pf.width);
+  const pfs = Math.round(Math.min(12 * psk, bw * 0.5));
   for (let c = 0; c < 16; c++) {
     const t = span > 0 ? (spMax[c] - lo) / span : 0;
-    const hgt = 18 + t * (pf.height - 40);
+    const unten = pfs + 6, platz = pf.height - unten - pfs - 6;
+    const hgt = 2 + t * platz;
     pctx.fillStyle = `rgb(${farbe(t)})`;
-    pctx.fillRect(c*bw + 3, pf.height - 18 - hgt + 18, bw - 6, hgt - 18);
+    pctx.fillRect(c*bw + 3, pf.height - unten - hgt, bw - 6, hgt);
     pctx.fillStyle = spMax[c] > thr && span >= 3 ? '#fff' : '#888';
-    pctx.font = '12px system-ui'; pctx.textAlign = 'center';
+    pctx.font = `${pfs}px system-ui`; pctx.textAlign = 'center';
     pctx.fillText(c+1, c*bw + bw/2, pf.height - 4);
-    pctx.fillText(spMax[c].toFixed(0), c*bw + bw/2, 12);
+    pctx.fillText(spMax[c].toFixed(0), c*bw + bw/2, pfs);
   }
-  const ty = pf.height - 18 - (sch * (pf.height - 40));
+  const ty = pf.height - (pfs + 6) - 2 - sch * (pf.height - 2*pfs - 12);
   pctx.strokeStyle = '#4fc3f7'; pctx.setLineDash([4,4]);
   pctx.beginPath(); pctx.moveTo(0, ty); pctx.lineTo(pf.width, ty); pctx.stroke(); pctx.setLineDash([]);
 
@@ -242,7 +263,7 @@ function auswerten() {
 }
 
 // --- Maus: Temperatur an der Stelle ---
-cv.addEventListener('mousemove', e => {
+function stelleZeigen(e) {
   const b = anzeigeBild(); if (!b) return;
   const rect = cv.getBoundingClientRect();
   const c = Math.floor((e.clientX - rect.left) / rect.width * b.w);
@@ -250,7 +271,9 @@ cv.addEventListener('mousemove', e => {
   if (c < 0 || r < 0 || c >= b.w || r >= b.h) return;
   const sp16 = Math.floor(c * 16 / b.w) + 1;
   $('maus').textContent = `Zeile ${r+1}, Spalte ${c+1}${b.w === 32 ? ` (= Spalte ${sp16} von 16)` : ''}: ${b.d[r*b.w+c].toFixed(1)} °C`;
-});
+}
+cv.addEventListener('pointermove', stelleZeigen);
+cv.addEventListener('pointerdown', stelleZeigen);
 
 // --- Daten vom Feather ---
 let stat = { bytes:0, text:0, kaputt:0, letzteLaenge:0 }, letztesB = 0;
@@ -304,7 +327,7 @@ function datenEmpfangen(ev) {
 
 async function verbinden() {
   if (!navigator.bluetooth) {
-    alert('Dieser Browser kann kein Bluetooth. Bitte die Seite in Google Chrome öffnen.');
+    alert('Dieser Browser kann kein Bluetooth. Am Mac die Seite in Google Chrome öffnen, am iPhone in der App Bluefy.');
     return;
   }
   try {
